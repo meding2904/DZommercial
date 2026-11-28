@@ -60,6 +60,7 @@ export type OrderSubmit = {
 	website: string;
 	termsAccepted: boolean;
 	termsVersion: string;
+	couponCode?: string;
 };
 
 export type ValidationInput = {
@@ -139,7 +140,8 @@ export function orderBody({
 	check,
 	website,
 	termsAccepted,
-	termsVersion
+	termsVersion,
+	couponCode
 }: OrderSubmit) {
 	// Key order is the body the server has always received; keep it stable so a
 	// captured request stays byte-identical.
@@ -164,6 +166,9 @@ export function orderBody({
 		captcha_answer: check.captcha_answer,
 		turnstile_token: check.turnstile_token,
 		terms_accepted: termsAccepted,
-		terms_version: termsVersion
+		terms_version: termsVersion,
+		...((couponCode ?? '').trim()
+			? { coupon_code: (couponCode ?? '').trim().toUpperCase() }
+			: {})
 	};
 }

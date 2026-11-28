@@ -457,6 +457,7 @@ pub async fn counter_sale(
             status: "pending".to_string(),
             token_hash: hash_token(&token),
             actor_user_id: current.id.clone(),
+            coupon_code: String::new(),
         })
         .await
         .map_err(|error| intake_problem(&error))?;

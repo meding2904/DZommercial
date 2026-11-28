@@ -192,6 +192,7 @@ fn checkout_request(lines: Vec<Line>, token_hash: &str) -> Request {
         status: "pending".to_string(),
         token_hash: token_hash.to_string(),
         actor_user_id: "usr_buyer".to_string(),
+        coupon_code: String::new(),
     }
 }
 
@@ -210,6 +211,7 @@ fn counter_request(lines: Vec<Line>, token_hash: &str) -> Request {
         status: "pending".to_string(),
         token_hash: token_hash.to_string(),
         actor_user_id: "usr_test".to_string(),
+        coupon_code: String::new(),
     }
 }
 
@@ -519,6 +521,90 @@ fn build_intake(
 
 fn noop_intake(store: &Arc<Store>, registry: &Arc<RwLock<Registry>>) -> Intake {
     build_intake(store, registry, Arc::new(NoopHooks))
+}
+
+#[tokio::test]
+async fn checkout_applies_and_redeems_a_coupon() {
+    let store = memory_store().await;
+    let registry = fixture_registry();
+    let intake = noop_intake(&store, &registry);
+    let category = fixture_category(&store, "ito-coupon").await;
+    let product = fixture_product(
+        &store,
+        &category,
+        "coupon",
+        "core",
+        400_000,
+        10,
+        true,
+        HashMap::new(),
+    )
+    .await;
+    store
+        .conn()
+        .execute(
+            "CREATE TABLE storeops_promotions (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+                value INTEGER NOT NULL, min_subtotal_cents INTEGER NOT NULL,
+                code TEXT NOT NULL UNIQUE, active INTEGER NOT NULL,
+                starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+                usage_limit INTEGER NOT NULL, used_count INTEGER NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )",
+            (),
+        )
+        .await
+        .expect("coupon table");
+    store
+        .conn()
+        .execute(
+            "CREATE TABLE storeops_coupon_redemptions (
+                id TEXT PRIMARY KEY, promotion_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                user_id TEXT, amount_cents INTEGER NOT NULL, created_at TEXT NOT NULL
+            )",
+            (),
+        )
+        .await
+        .expect("redemption table");
+    store
+        .conn()
+        .execute(
+            "INSERT INTO storeops_promotions
+             (id, name, kind, value, min_subtotal_cents, code, active,
+              starts_at, ends_at, usage_limit, used_count, created_at, updated_at)
+             VALUES ('prm_test', 'Ten', 'percent', 10, 0, 'TEN', 1, '', '', 0, 0, '', '')",
+            (),
+        )
+        .await
+        .expect("coupon");
+
+    let mut request = checkout_request(vec![line(&product, 2)], "ito_token_coupon");
+    request.coupon_code = "TEN".to_string();
+    let placed = intake.place(request).await.expect("place order");
+    assert_eq!(placed.order.subtotal_cents, 800_000);
+    assert_eq!(placed.order.shipping_cents, 60_000);
+    assert_eq!(placed.order.discount_cents, 80_000);
+    assert_eq!(placed.order.coupon_code, "TEN");
+    assert_eq!(placed.order.total_cents, 780_000);
+
+    let mut rows = store
+        .conn()
+        .query(
+            "SELECT used_count FROM storeops_promotions WHERE code = 'TEN'",
+            (),
+        )
+        .await
+        .expect("query");
+    let row = rows.next().await.expect("row").expect("used");
+    let used: i64 = row.get(0).expect("used");
+    assert_eq!(used, 1);
+
+    let invalid = {
+        let mut request = checkout_request(vec![line(&product, 1)], "ito_token_coupon_bad");
+        request.coupon_code = "NOPE".to_string();
+        intake.place(request).await
+    };
+    assert!(invalid.is_err());
 }
 
 #[tokio::test]

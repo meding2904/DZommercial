@@ -14,7 +14,7 @@ courier parcels, edit products, change the shop's design and configure plugins.
 The framework code lives in `backend/`, `frontend/` and `desktop/`. The catalogue, accounts,
 orders and photographs here are demo data.
 
-Six plugins ship with the framework:
+Seven plugins ship with the framework:
 
 - **Oil shelf**: the skincare product type. Size, concerns, materials and instructions are
   plugin fields, not core columns.
@@ -28,6 +28,10 @@ Six plugins ship with the framework:
   OpenAI-compatible endpoint, configured with an encrypted API key.
 - **Code mode**: an admin AI console that plans storefront and catalogue changes, shows the
   plan, then applies it through validated actions with an audit trail.
+- **Store operations**: COD confirmation and duplicate-risk checks, returns and exchanges,
+  coupons, reviews, customer addresses, password reset, email verification, admin 2FA
+  enrollment, WhatsApp/SMS/email notifications, signed webhooks, API keys, analytics, search
+  and courier labels. See `docs/STOREOPS.md`.
 
 The framework also ships with limited-time sale prices, five storefront style presets, an
 employee role with a read-only catalogue, counter sales and order fulfilment, and a durable
@@ -707,8 +711,9 @@ timestamps and session tokens are normalised before comparison.
 
 ## Upcoming
 
-- WhatsApp Business API integration for order and delivery updates. Not implemented in this
-  demo.
+- WhatsApp template selection per event, multi-carrier rate shopping and the 2FA login
+  challenge UI. The store operations plugin already ships the WhatsApp Cloud API sender,
+  courier labels and 2FA enrollment.
 
 ## License
 

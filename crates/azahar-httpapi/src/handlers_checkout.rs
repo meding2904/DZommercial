@@ -57,6 +57,7 @@ pub struct CheckoutPayload {
     pub turnstile_token: String,
     pub terms_accepted: bool,
     pub terms_version: String,
+    pub coupon_code: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -116,6 +117,7 @@ pub async fn checkout(
     payload.captcha_answer = payload.captcha_answer.trim().to_string();
     payload.turnstile_token = payload.turnstile_token.trim().to_string();
     payload.terms_version = payload.terms_version.trim().to_string();
+    payload.coupon_code = payload.coupon_code.trim().to_ascii_uppercase();
     if payload.delivery_type.is_empty() {
         payload.delivery_type = "home".to_string();
     }
@@ -340,6 +342,7 @@ pub async fn checkout(
             status: "pending".to_string(),
             token_hash: hash_token(&token),
             actor_user_id,
+            coupon_code: payload.coupon_code.clone(),
         })
         .await
         .map_err(|error| intake_problem(&error))?;

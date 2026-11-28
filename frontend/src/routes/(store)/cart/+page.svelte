@@ -8,6 +8,7 @@
 		shippingFor
 	} from '#lib/components/store/shipping';
 	import { money } from '#lib/format';
+	import { t } from '#lib/i18n';
 	import { cart } from '#lib/stores/cart.svelte';
 	import type { PageData } from './$types';
 
@@ -24,7 +25,7 @@
 			if (line.stock < 1) {
 				notices = {
 					...notices,
-					[line.key]: 'This product is sold out. Remove it to place the order.'
+					[line.key]: t('cart.outOfStockNotice')
 				};
 				continue;
 			}
@@ -35,7 +36,7 @@
 				cart.setQty(line.key, limit);
 				notices = {
 					...notices,
-					[line.key]: `Only ${limit} can go in one bag. The quantity changed from ${requested} to ${limit}.`
+					[line.key]: t('cart.limitNotice', { limit, requested })
 				};
 			}
 		}
@@ -58,7 +59,11 @@
 			notices = next;
 		}
 
-		announcement = `${line.name}, quantity ${line.quantity}. Bag subtotal ${money(cart.subtotal)}.`;
+		announcement = t('cart.qtyAnnounce', {
+			name: line.name,
+			quantity: line.quantity,
+			subtotal: money(cart.subtotal)
+		});
 	}
 
 	function remove(key: string): void {
@@ -72,13 +77,13 @@
 		}
 
 		announcement = line
-			? `${line.name} removed from the bag. Bag subtotal ${money(cart.subtotal)}.`
-			: 'Product removed from the bag.';
+			? t('cart.removedAnnounce', { name: line.name, subtotal: money(cart.subtotal) })
+			: t('cart.removed');
 	}
 </script>
 
 <svelte:head>
-	<title>Your bag | {data.theme.brand_name}</title>
+	<title>{t('cart.title')} | {data.theme.brand_name}</title>
 	<meta
 		name="description"
 		content="The formulas in your bag, the shipping cost and the cash on delivery total."
@@ -87,26 +92,26 @@
 </svelte:head>
 
 <div class="wrap page-head">
-	<h1>Your bag</h1>
-	<p class="lead">The formulas you have chosen, before they go to the courier.</p>
+	<h1>{t('cart.title')}</h1>
+	<p class="lead">{t('cart.lead')}</p>
 </div>
 
 <p class="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
 
 <div class="wrap">
 	{#if !mounted}
-		<p class="loading">Loading your bag…</p>
+		<p class="loading">{t('cart.loading')}</p>
 	{:else if cart.items.length === 0}
 		<div class="empty-state">
-			<p class="meta">Empty bag</p>
-			<h2>Your bag is empty.</h2>
-			<p class="muted">The shelf is one page over.</p>
-			<a class="btn btn-primary" href="/shop">Shop the shelf</a>
+			<p class="meta">{t('cart.emptyKicker')}</p>
+			<h2>{t('cart.emptyTitle')}</h2>
+			<p class="muted">{t('cart.emptyBody')}</p>
+			<a class="btn btn-primary" href="/shop">{t('cart.emptyCta')}</a>
 		</div>
 	{:else}
 		<div class="cart-layout">
 			<div>
-				<h2 class="sr-only">In your bag</h2>
+				<h2 class="sr-only">{t('cart.inBag')}</h2>
 				<div class="cart-lines">
 					{#each cart.items as line (line.key)}
 						<article class="cart-line">
@@ -138,26 +143,26 @@
 										<QtyStepper
 											value={line.quantity}
 											max={Math.min(line.stock, 10)}
-											label={`Quantity for ${line.name}`}
+											label={t('cart.quantityAria', { name: line.name })}
 											onchange={(value) => changeQty(line.key, value)}
 										/>
 									{:else}
-										<span class="stock-note">Sold out</span>
+										<span class="stock-note">{t('cart.soldOut')}</span>
 									{/if}
 
 									<button
 										class="link-button remove-btn"
 										type="button"
 										onclick={() => remove(line.key)}
-										aria-label={`Remove ${line.name} from the bag`}
+										aria-label={t('cart.removeAria', { name: line.name })}
 									>
-										Remove
+										{t('cart.remove')}
 									</button>
 								</div>
 							</div>
 
 							<p class="cart-line-total">
-								<span class="sr-only">Line total </span>
+								<span class="sr-only">{t('cart.lineTotal')} </span>
 								{money(line.price_cents * line.quantity)}
 							</p>
 						</article>
@@ -166,44 +171,47 @@
 			</div>
 
 			<aside class="summary" aria-labelledby="summary-title">
-				<h2 id="summary-title">Order summary</h2>
+				<h2 id="summary-title">{t('cart.summary')}</h2>
 
 				<div class="summary-row">
-					<span>Subtotal</span>
+					<span>{t('summary.subtotal')}</span>
 					<span>{money(cart.subtotal)}</span>
 				</div>
 				<div class="summary-row">
-					<span>Shipping</span>
-					<span>{shipping === 0 ? 'Free' : money(shipping)}</span>
+					<span>{t('summary.shipping')}</span>
+					<span>{shipping === 0 ? t('summary.free') : money(shipping)}</span>
 				</div>
 
 				{#if shipping === 0}
-					<p class="meta">Shipping is free on this order.</p>
+					<p class="meta">{t('summary.freeOnOrder')}</p>
 				{:else}
 					<p class="meta">
-						Shipping is {money(SHIPPING_CENTS)}. Free over {money(FREE_SHIPPING_OVER_CENTS)}.
+						{t('summary.shippingNote', {
+							price: money(SHIPPING_CENTS),
+							threshold: money(FREE_SHIPPING_OVER_CENTS)
+						})}
 					</p>
 				{/if}
 
 				<div class="summary-total">
-					<span>Total</span>
+					<span>{t('summary.total')}</span>
 					<span>{money(total)}</span>
 				</div>
 
-				<p class="muted cash-note">Cash on delivery. Pay the courier when the order arrives.</p>
+				<p class="muted cash-note">{t('cart.cashNote')}</p>
 
 				{#if hasStockIssue}
 					<p class="form-error" role="status">
-						Remove the sold-out formula before you continue.
+						{t('cart.soldOutWarning')}
 					</p>
 					<button class="btn btn-primary btn-block" type="button" disabled>
-						Continue to checkout
+						{t('cart.continue')}
 					</button>
 				{:else}
-					<a class="btn btn-primary btn-block" href="/checkout">Continue to checkout</a>
+					<a class="btn btn-primary btn-block" href="/checkout">{t('cart.continue')}</a>
 				{/if}
 
-				<a class="text-link continue-link" href="/shop">Add another formula</a>
+				<a class="text-link continue-link" href="/shop">{t('cart.addAnother')}</a>
 			</aside>
 		</div>
 	{/if}

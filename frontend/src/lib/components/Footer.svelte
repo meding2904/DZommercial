@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/i18n';
 	import type { StorefrontTheme } from '#lib/theme/storefront';
 	import { DEFAULT_THEME } from '#lib/theme/storefront';
 
@@ -18,19 +19,19 @@
 			</div>
 
 			<div class="footer-group">
-				<h3>Shop</h3>
+				<h3>{t('footer.shop')}</h3>
 				<a href="/shop">{theme.shop_title}</a>
 				<a href="/about">{theme.house_label}</a>
-				<a href="/contact">Contact</a>
+				<a href="/contact">{t('footer.contact')}</a>
 			</div>
 
 			<div class="footer-group">
-				<h3>Practical</h3>
-				<a href="/policies/shipping">Shipping</a>
-				<a href="/policies/returns">Returns</a>
-				<a href="/policies/privacy">Privacy</a>
-				<a href="/policies/terms">Terms of service</a>
-				<a href="/credits">Photography credits</a>
+				<h3>{t('footer.practical')}</h3>
+				<a href="/policies/shipping">{t('footer.shipping')}</a>
+				<a href="/policies/returns">{t('footer.returns')}</a>
+				<a href="/policies/privacy">{t('footer.privacy')}</a>
+				<a href="/policies/terms">{t('footer.terms')}</a>
+				<a href="/credits">{t('footer.credits')}</a>
 			</div>
 		</div>
 

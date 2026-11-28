@@ -23,6 +23,7 @@ azahar-plugin-oils.workspace = true
 azahar-plugin-pcparts.workspace = true
 azahar-plugin-pcbuilder.workspace = true
 azahar-plugin-phone.workspace = true
+azahar-plugin-storeops.workspace = true
 azahar-plugins.workspace = true
 azahar-seed.workspace = true
 azahar-store.workspace = true

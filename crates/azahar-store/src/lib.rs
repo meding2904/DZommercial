@@ -17,6 +17,7 @@ pub mod orders;
 pub mod plugin_states;
 pub mod pricing;
 pub mod products;
+pub mod promotions;
 pub mod sessions;
 pub mod settings;
 pub mod store;

@@ -410,6 +410,9 @@ pub struct OrderDto {
     pub courier_synced_at: String,
     pub subtotal_cents: i64,
     pub shipping_cents: i64,
+    pub discount_cents: i64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub coupon_code: String,
     pub total_cents: i64,
     pub currency: String,
     pub items: Vec<OrderItemDto>,
@@ -455,6 +458,8 @@ pub fn to_order(
         courier_synced_at: format_optional_time(order.courier_synced_at.as_ref()),
         subtotal_cents: order.subtotal_cents,
         shipping_cents: order.shipping_cents,
+        discount_cents: order.discount_cents,
+        coupon_code: order.coupon_code.clone(),
         total_cents: order.total_cents,
         currency: order.currency.clone(),
         items: to_order_items(items),

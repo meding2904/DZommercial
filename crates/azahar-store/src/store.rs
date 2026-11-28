@@ -15,6 +15,8 @@ pub enum StoreError {
     Database(String),
     #[error("no rows in result set")]
     NotFound,
+    #[error("{0}")]
+    Coupon(String),
 }
 
 impl From<libsql::Error> for StoreError {

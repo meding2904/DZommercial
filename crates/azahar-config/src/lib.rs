@@ -46,12 +46,8 @@ const ERR_ADMIN_PASSWORD_DEFAULT: ConfigError =
     ConfigError("ADMIN_PASSWORD must not be the development default when APP_ENV=production");
 const ERR_ADMIN_PASSWORD_SHORT: ConfigError =
     ConfigError("ADMIN_PASSWORD must be at least 14 characters when APP_ENV=production");
-const ERR_CUSTOMER_PASSWORD_DEFAULT: ConfigError =
-    ConfigError("CUSTOMER_PASSWORD must not be the development default when SEED_DEMO=true");
-const ERR_EMPLOYEE_PASSWORD_DEFAULT: ConfigError =
-    ConfigError("EMPLOYEE_PASSWORD must not be the development default when SEED_DEMO=true");
-const ERR_EMPLOYEE_PASSWORD_SHORT: ConfigError =
-    ConfigError("EMPLOYEE_PASSWORD must be at least 10 characters when SEED_DEMO=true");
+const ERR_SEED_DEMO_PRODUCTION: ConfigError =
+    ConfigError("SEED_DEMO must be false when APP_ENV=production");
 const ERR_TURNSTILE_REQUIRED: ConfigError =
     ConfigError("TURNSTILE_SECRET_KEY must be set when APP_ENV=production");
 const ERR_TURNSTILE_TEST_KEY: ConfigError =
@@ -207,14 +203,8 @@ impl Config {
             if admin_password.len() < 14 {
                 return Err(ERR_ADMIN_PASSWORD_SHORT);
             }
-            if seed_demo && customer_password == DEFAULT_CUSTOMER_PASSWORD {
-                return Err(ERR_CUSTOMER_PASSWORD_DEFAULT);
-            }
-            if seed_demo && employee_password == DEFAULT_EMPLOYEE_PASSWORD {
-                return Err(ERR_EMPLOYEE_PASSWORD_DEFAULT);
-            }
-            if seed_demo && employee_password.len() < 10 {
-                return Err(ERR_EMPLOYEE_PASSWORD_SHORT);
+            if seed_demo {
+                return Err(ERR_SEED_DEMO_PRODUCTION);
             }
             if turnstile_secret.is_empty() {
                 return Err(ERR_TURNSTILE_REQUIRED);

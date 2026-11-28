@@ -387,7 +387,7 @@ async fn device_create_list_delete_and_counts() {
     assert!(valid_imei(&first_imei));
     let created = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(
                 &product,
                 " 12 GB RAM + 256 GB ",
@@ -418,7 +418,7 @@ async fn device_create_list_delete_and_counts() {
 
     let duplicate = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(&product, "16 GB RAM + 512 GB", "Blue", &first_imei),
         )
         .await
@@ -433,7 +433,7 @@ async fn device_create_list_delete_and_counts() {
 
     let bad_config = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(&product, "8 GB RAM + 64 GB", "Blue", &imei(1_001)),
         )
         .await
@@ -446,7 +446,7 @@ async fn device_create_list_delete_and_counts() {
 
     let bad_color = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(&product, "16 GB RAM + 512 GB", "Green", &imei(1_002)),
         )
         .await
@@ -458,7 +458,7 @@ async fn device_create_list_delete_and_counts() {
 
     let bad_imei = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(&product, "16 GB RAM + 512 GB", "Blue", "123456789012345"),
         )
         .await
@@ -470,7 +470,7 @@ async fn device_create_list_delete_and_counts() {
 
     let wrong_product = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(&other, "16 GB RAM + 512 GB", "Blue", &imei(1_003)),
         )
         .await
@@ -488,7 +488,7 @@ async fn device_create_list_delete_and_counts() {
     missing.product_id = "prd_missing".to_string();
     assert_eq!(
         service
-            .create_device(store.conn(), &missing)
+            .create_device(&store, &missing)
             .await
             .expect_err("missing product")
             .status,
@@ -497,7 +497,7 @@ async fn device_create_list_delete_and_counts() {
 
     let second = service
         .create_device(
-            store.conn(),
+            &store,
             &payload(&product, "16 GB RAM + 512 GB", "Blue", &imei(1_005)),
         )
         .await
@@ -547,7 +547,7 @@ async fn device_create_list_delete_and_counts() {
 
     assert_eq!(
         service
-            .delete_device(store.conn(), &second.id)
+            .delete_device(&store, &second.id)
             .await
             .expect_err("reserved delete")
             .status,
@@ -562,7 +562,7 @@ async fn device_create_list_delete_and_counts() {
         .await
         .expect("sell for delete refusal");
     let sold_refusal = service
-        .delete_device(store.conn(), &second.id)
+        .delete_device(&store, &second.id)
         .await
         .expect_err("sold delete");
     assert_eq!(sold_refusal.status, 409);
@@ -572,7 +572,7 @@ async fn device_create_list_delete_and_counts() {
     );
     assert_eq!(
         service
-            .delete_device(store.conn(), "phn_missing")
+            .delete_device(&store, "phn_missing")
             .await
             .expect_err("missing delete")
             .status,
@@ -580,7 +580,7 @@ async fn device_create_list_delete_and_counts() {
     );
 
     service
-        .delete_device(store.conn(), &created.id)
+        .delete_device(&store, &created.id)
         .await
         .expect("delete in stock");
     assert_eq!(product_stock(store.conn(), &product.id).await, 0);

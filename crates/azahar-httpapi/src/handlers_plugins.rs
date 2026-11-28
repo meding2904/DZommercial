@@ -113,7 +113,7 @@ async fn phone_create_device(
     let payload = decode_phone_body(request).await?;
     let device = PhoneService::new()
         .create_device(
-            state.store.conn(),
+            state.store.as_ref(),
             &CreateDevicePayload {
                 product_id: payload.product_id,
                 config: payload.config,
@@ -133,7 +133,7 @@ async fn phone_delete_device(
 ) -> Result<Response, ApiProblem> {
     plugin_enabled(&state, "phone")?;
     PhoneService::new()
-        .delete_device(state.store.conn(), &id)
+        .delete_device(state.store.as_ref(), &id)
         .await
         .map_err(plugin_problem)?;
     Ok(StatusCode::NO_CONTENT.into_response())

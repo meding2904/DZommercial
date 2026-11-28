@@ -46,6 +46,10 @@ if [[ "$APP_ENV" == "production" ]]; then
 	: "${TURNSTILE_SECRET_KEY:?set TURNSTILE_SECRET_KEY before running production}"
 	: "${PUBLIC_TURNSTILE_SITE_KEY:?set PUBLIC_TURNSTILE_SITE_KEY before running production}"
 	: "${PLUGIN_SECRET_KEY:?set PLUGIN_SECRET_KEY before running production}"
+	if [[ "$SEED_DEMO" == "true" ]]; then
+		echo "error: SEED_DEMO is development-only; set SEED_DEMO=false in production." >&2
+		exit 1
+	fi
 	COOKIE_SECURE=true
 fi
 

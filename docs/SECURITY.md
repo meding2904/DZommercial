@@ -329,8 +329,8 @@ SvelteKit document:
 - The web app must also receive `PUBLIC_TURNSTILE_SITE_KEY` in production. A one-sided setup
   fails checkout rather than falling back to the weaker local captcha. Cloudflare test keys
   are rejected in production on both sides.
-- `SEED_DEMO` defaults to false in production. If it is enabled, the development customer
-  password is rejected; set a unique one or leave the seed off.
+- `SEED_DEMO` is development-only. The API refuses to start when it is true with
+  `APP_ENV=production`, so the fixed sample-account password never reaches a live database.
 - The deploy scripts apply the same checks before starting containers, force secure cookies in
   production, and print demo credentials only in development.
 - Containers run as a non-root user, with a read-only root filesystem where possible.

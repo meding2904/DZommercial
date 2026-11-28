@@ -21,7 +21,7 @@ use url::Url;
 
 use crate::extract::client_ip;
 use crate::respond::{ApiProblem, problem};
-use crate::session_layer::{SESSION_COOKIE_NAME, USER_ID_KEY};
+use crate::session_layer::{SESSION_COOKIE_NAME, USER_ID_KEY, staff_session_expired};
 use crate::state::AppState;
 
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
@@ -354,6 +354,13 @@ pub async fn require_user(
 
     match state.store.user_by_id(&user_id).await {
         Ok(user) => {
+            if (user.role == "admin" || user.role == "employee")
+                && staff_session_expired(&session).await
+            {
+                // A promotion must not carry a customer-length login into staff access.
+                let _ = session.flush().await;
+                return unauthorized().into_response();
+            }
             request.extensions_mut().insert(CurrentUser(user));
             next.run(request).await
         }

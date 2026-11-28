@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use azahar_ids::new as new_id;
 use azahar_plugins::Problem;
-use azahar_store::{StoreError, decode_string_list_map, format_time};
+use azahar_store::{Store, StoreError, decode_string_list_map, format_time};
 use chrono::Utc;
 use libsql::{Connection, Row, Value, params, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -117,7 +117,28 @@ impl PhoneService {
     }
 
     /// Registers one handset and recomputes the product counter.
+    ///
+    /// Takes the store's single-writer lock so the device row, the stock
+    /// counter and any concurrent order write stay serialized.
     pub async fn create_device(
+        &self,
+        store: &Store,
+        payload: &CreateDevicePayload,
+    ) -> Result<Device, Problem> {
+        let transaction = store.begin_write().await.map_err(|_| internal_problem())?;
+        match self.create_device_in(transaction.conn(), payload).await {
+            Ok(device) => {
+                transaction.commit().await.map_err(|_| internal_problem())?;
+                Ok(device)
+            }
+            Err(problem) => {
+                let _ = transaction.rollback().await;
+                Err(problem)
+            }
+        }
+    }
+
+    async fn create_device_in(
         &self,
         conn: &Connection,
         payload: &CreateDevicePayload,
@@ -159,8 +180,7 @@ impl PhoneService {
         let now = format_time(&Utc::now());
         let id = new_id("phn");
         let key = variant_key(&options);
-        let transaction = conn.transaction().await.map_err(|_| internal_problem())?;
-        if transaction
+        if conn
             .execute(
                 "INSERT INTO phone_devices (id, product_id, variant_key, config, color,
 			 imei, status, order_id, order_item_id, created_at, updated_at)
@@ -179,7 +199,6 @@ impl PhoneService {
             .await
             .is_err()
         {
-            let _ = transaction.rollback().await;
             // The unique index is the authority. Read once more only to tell a
             // duplicate apart from another database error.
             if self.imei_exists(conn, imei).await {
@@ -197,15 +216,9 @@ impl PhoneService {
             }
             return Err(internal_problem());
         }
-        if self
-            .sync_product_stock(&transaction, &product.id)
-            .await
-            .is_err()
-        {
-            let _ = transaction.rollback().await;
+        if self.sync_product_stock(conn, &product.id).await.is_err() {
             return Err(internal_problem());
         }
-        transaction.commit().await.map_err(|_| internal_problem())?;
 
         Ok(Device {
             id,
@@ -224,7 +237,24 @@ impl PhoneService {
     }
 
     /// Deletes an in-stock handset and recomputes the product counter.
-    pub async fn delete_device(&self, conn: &Connection, id: &str) -> Result<(), Problem> {
+    ///
+    /// Takes the store's single-writer lock for the same reason as
+    /// [`create_device`](Self::create_device).
+    pub async fn delete_device(&self, store: &Store, id: &str) -> Result<(), Problem> {
+        let transaction = store.begin_write().await.map_err(|_| internal_problem())?;
+        match self.delete_device_in(transaction.conn(), id).await {
+            Ok(()) => {
+                transaction.commit().await.map_err(|_| internal_problem())?;
+                Ok(())
+            }
+            Err(problem) => {
+                let _ = transaction.rollback().await;
+                Err(problem)
+            }
+        }
+    }
+
+    async fn delete_device_in(&self, conn: &Connection, id: &str) -> Result<(), Problem> {
         let id = id.trim();
         let (status, product_id) = {
             let mut rows = conn
@@ -246,33 +276,19 @@ impl PhoneService {
             return Err(only_in_stock());
         }
 
-        let transaction = conn.transaction().await.map_err(|_| internal_problem())?;
-        let affected = match transaction
+        let affected = conn
             .execute(
                 "DELETE FROM phone_devices WHERE id = ? AND status = 'in_stock'",
                 params![id],
             )
             .await
-        {
-            Ok(affected) => affected,
-            Err(_) => {
-                let _ = transaction.rollback().await;
-                return Err(internal_problem());
-            }
-        };
+            .map_err(|_| internal_problem())?;
         if affected != 1 {
-            let _ = transaction.rollback().await;
             return Err(only_in_stock());
         }
-        if self
-            .sync_product_stock(&transaction, &product_id)
+        self.sync_product_stock(conn, &product_id)
             .await
-            .is_err()
-        {
-            let _ = transaction.rollback().await;
-            return Err(internal_problem());
-        }
-        transaction.commit().await.map_err(|_| internal_problem())?;
+            .map_err(|_| internal_problem())?;
         Ok(())
     }
 

@@ -32,6 +32,9 @@ pub const SESSION_COOKIE_NAME: &str = "azahar_session";
 /// Key under which the authenticated user's id is stored in the session.
 pub const USER_ID_KEY: &str = "user_id";
 
+/// Key holding the login instant as Unix seconds.
+pub const LOGIN_AT_KEY: &str = "login_at";
+
 /// Staff sessions never live longer than this, regardless of `SESSION_TTL_HOURS`.
 pub const STAFF_SESSION_CAP_HOURS: i64 = 12;
 
@@ -101,7 +104,27 @@ pub async fn login(session: &Session, user_id: &str) -> Result<(), SessionError>
     session.cycle_id().await?;
     session.clear().await;
     session.insert(USER_ID_KEY, user_id).await?;
+    session.insert(LOGIN_AT_KEY, Utc::now().timestamp()).await?;
     Ok(())
+}
+
+/// Whether a login instant is older than the staff cap measured from `now`.
+///
+/// A session issued before a promotion keeps its original login instant; the
+/// auth guard applies the staff cap to it so the longer customer TTL cannot
+/// carry into staff access.
+#[must_use]
+pub fn exceeds_staff_cap(login_at: i64, now: i64) -> bool {
+    now.saturating_sub(login_at) > STAFF_SESSION_CAP_HOURS * 60 * 60
+}
+
+/// Whether a staff session has outlived the cap, failing closed on a store
+/// read error or a session issued before the login instant was recorded.
+pub async fn staff_session_expired(session: &Session) -> bool {
+    let Ok(Some(login_at)) = session.get::<i64>(LOGIN_AT_KEY).await else {
+        return true;
+    };
+    exceeds_staff_cap(login_at, Utc::now().timestamp())
 }
 
 /// Starts an authenticated session with an absolute deadline of `now + ttl`.
@@ -191,5 +214,12 @@ mod tests {
             ttl_for_role("customer", ChronoDuration::hours(-1)),
             ChronoDuration::zero()
         );
+    }
+
+    #[test]
+    fn a_promoted_session_is_rejected_after_the_staff_cap() {
+        let now = 2_000_000_000;
+        assert!(!exceeds_staff_cap(now - 12 * 60 * 60, now));
+        assert!(exceeds_staff_cap(now - 12 * 60 * 60 - 1, now));
     }
 }

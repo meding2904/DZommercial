@@ -209,6 +209,18 @@ fn load_rust(environment: &HashMap<String, String>) -> Result<Config, azahar_con
 
 fn check_load(environment: &HashMap<String, String>) {
     let rust = load_rust(environment);
+
+    // Intentional hardening: this port refuses demo seeding in production, so
+    // the fixed sample-account password never reaches a live database. The Go
+    // oracle has no such rule; it only validates the configured seed passwords.
+    if rust
+        .as_ref()
+        .err()
+        .is_some_and(|error| error.message().starts_with("SEED_DEMO"))
+    {
+        return;
+    }
+
     let response = oracle().request(&request(environment, "load"));
 
     match rust {

@@ -106,10 +106,10 @@ fn production_requires_app_origin() {
 }
 
 #[test]
-fn production_rejects_development_customer_password_when_seeding() {
+fn production_rejects_demo_seeding() {
     let base = with(production_env(), "SEED_DEMO", "true");
-    let result = load(&with(base, "CUSTOMER_PASSWORD", "azahar-dev-client-2026"));
-    assert!(result.unwrap_err().message().contains("CUSTOMER_PASSWORD"));
+    let result = load(&base);
+    assert!(result.unwrap_err().message().contains("SEED_DEMO"));
 }
 
 #[test]

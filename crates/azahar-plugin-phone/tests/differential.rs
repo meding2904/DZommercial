@@ -395,7 +395,7 @@ async fn phone_matches_the_go_oracle() {
 
     let mut oracle = Oracle::start(&dsn);
 
-    // ---- Pure functions -------------------------------------------------
+    // Pure functions
     let mut imeis = Vec::new();
     for index in 0..340u64 {
         imeis.push(imei(700_000 + index));
@@ -439,7 +439,7 @@ async fn phone_matches_the_go_oracle() {
         manifest
     );
 
-    // ---- Fixtures -------------------------------------------------------
+    // Fixtures
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -508,7 +508,7 @@ async fn phone_matches_the_go_oracle() {
     assert_eq!(oracle_reconcile["stock"], json!(2));
     assert_eq!(product_stock(store.conn(), &reconcile_rs.id).await, 2);
 
-    // ---- Legacy attribute repair ---------------------------------------
+    // Legacy attribute repair
     let legacy_attributes = HashMap::from([
         (
             "ram".to_string(),
@@ -551,7 +551,7 @@ async fn phone_matches_the_go_oracle() {
         json!(["12 GB RAM + 256 GB", "16 GB RAM + 512 GB"])
     );
 
-    // ---- Device service -------------------------------------------------
+    // Device service
     let go_product = make_product(
         &store,
         &category,
@@ -592,7 +592,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_create = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: " 12 GB RAM + 256 GB ".to_string(),
@@ -620,7 +620,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_second = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: "16 GB RAM + 512 GB".to_string(),
@@ -673,7 +673,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_duplicate = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: "16 GB RAM + 512 GB".to_string(),
@@ -695,7 +695,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_bad_option = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: "8 GB RAM + 64 GB".to_string(),
@@ -716,7 +716,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_bad_imei = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: "16 GB RAM + 512 GB".to_string(),
@@ -738,7 +738,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_core = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: core_product.id.clone(),
                 config: "16 GB RAM + 512 GB".to_string(),
@@ -788,7 +788,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_hook = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: "12 GB RAM + 256 GB".to_string(),
@@ -819,7 +819,7 @@ async fn phone_matches_the_go_oracle() {
             .expect("order hook device");
     }
 
-    // ---- Hooks ----------------------------------------------------------
+    // Hooks
     let hooks = PhoneHooks::new();
     let go_order_one = make_order(&store, &tag, "go", 1).await;
     let rs_order_one = make_order(&store, &tag, "rs", 1).await;
@@ -1043,7 +1043,7 @@ async fn phone_matches_the_go_oracle() {
         go_empty["error"].as_str().unwrap_or("")
     );
 
-    // ---- Delete ---------------------------------------------------------
+    // Delete
     let go_third_imei = imei(imei_base + 10_004);
     let rs_third_imei = imei(imei_base + 20_004);
     let go_third = oracle.ok(json!({
@@ -1052,7 +1052,7 @@ async fn phone_matches_the_go_oracle() {
     }));
     let rs_third = service
         .create_device(
-            store.conn(),
+            &store,
             &azahar_plugin_phone::CreateDevicePayload {
                 product_id: rs_product.id.clone(),
                 config: "12 GB RAM + 256 GB".to_string(),
@@ -1070,7 +1070,7 @@ async fn phone_matches_the_go_oracle() {
 
     let go_delete = oracle.ok(json!({"op": "delete", "device_id": go_third_id}));
     service
-        .delete_device(store.conn(), &rs_third.id)
+        .delete_device(&store, &rs_third.id)
         .await
         .expect("delete in stock");
     assert_eq!(go_delete["deleted"], json!(true));
@@ -1084,7 +1084,7 @@ async fn phone_matches_the_go_oracle() {
     let sold_rs_id = rs_sold_devices.devices[0].id.clone();
     let go_sold_delete = oracle.ok(json!({"op": "delete", "device_id": sold_go_id}));
     let rs_sold_delete = service
-        .delete_device(store.conn(), &sold_rs_id)
+        .delete_device(&store, &sold_rs_id)
         .await
         .expect_err("sold delete");
     assert_eq!(
@@ -1094,7 +1094,7 @@ async fn phone_matches_the_go_oracle() {
 
     let go_missing = oracle.ok(json!({"op": "delete", "device_id": "phn_itph_missing"}));
     let rs_missing = service
-        .delete_device(store.conn(), "phn_itph_missing")
+        .delete_device(&store, "phn_itph_missing")
         .await
         .expect_err("missing delete");
     assert_eq!(
@@ -1102,7 +1102,7 @@ async fn phone_matches_the_go_oracle() {
         normalize_oracle_problem(&go_missing["problem"])
     );
 
-    // ---- Enrichment -----------------------------------------------------
+    // Enrichment
     let go_enrich = make_product(
         &store,
         &category,
@@ -1169,7 +1169,7 @@ async fn phone_matches_the_go_oracle() {
         go_enrichment["enrichment"]
     );
 
-    // ---- Cleanup --------------------------------------------------------
+    // Cleanup
     let product_ids = [
         &reconcile_go.id,
         &reconcile_rs.id,

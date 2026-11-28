@@ -4,7 +4,8 @@
 	import StatusPill from '#lib/components/StatusPill.svelte';
 	import { formatDate, money } from '#lib/format';
 	import { auth } from '#lib/stores/auth.svelte';
-	import type { OrderSummary } from '#lib/types';
+	import { cart } from '#lib/stores/cart.svelte';
+	import type { OrderSummary, Product } from '#lib/types';
 
 	type Mode = 'signin' | 'register';
 	type OrdersState = 'idle' | 'loading' | 'ready' | 'error';
@@ -26,6 +27,49 @@
 	let orders = $state<OrderSummary[]>([]);
 	let ordersState = $state<OrdersState>('idle');
 	let ordersError = $state('');
+	let reorderBusy = $state('');
+	let reorderNotice = $state('');
+	let reorderError = $state('');
+
+	async function reorder(orderId: string): Promise<void> {
+		reorderBusy = orderId;
+		reorderNotice = '';
+		reorderError = '';
+		try {
+			const data = await apiFetch<{
+				items: Array<{
+					slug: string;
+					quantity: number;
+					options: Record<string, string>;
+					available: boolean;
+				}>;
+			}>(`/account/orders/${encodeURIComponent(orderId)}/reorder`, { method: 'POST' });
+			let added = 0;
+			let skipped = 0;
+			for (const line of data.items) {
+				if (!line.available) {
+					skipped += 1;
+					continue;
+				}
+				try {
+					const product = await apiFetch<{ product: Product }>(
+						`/products/${encodeURIComponent(line.slug)}`
+					);
+					if (cart.add(product.product, line.quantity, line.options)) added += 1;
+					else skipped += 1;
+				} catch {
+					skipped += 1;
+				}
+			}
+			reorderNotice = added
+				? `${added} ${added === 1 ? 'line' : 'lines'} added to the bag${skipped ? `, ${skipped} unavailable` : ''}.`
+				: 'None of these products are available right now.';
+		} catch (error) {
+			reorderError = error instanceof Error ? error.message : 'The order could not be added to the bag.';
+		} finally {
+			reorderBusy = '';
+		}
+	}
 
 	const user = $derived(auth.user);
 
@@ -209,6 +253,8 @@
 						</p>
 					{/if}
 				</div>
+				{#if reorderNotice}<p class="meta reorder-note" role="status">{reorderNotice}</p>{/if}
+				{#if reorderError}<p class="form-error" role="alert">{reorderError}</p>{/if}
 
 				{#if ordersState === 'loading'}
 					<p class="loading">Loading your orders.</p>
@@ -234,7 +280,17 @@
 									<h3>{order.number}</h3>
 									<p class="meta">{formatDate(order.created_at)}, {money(order.total_cents)}</p>
 								</div>
-								<StatusPill status={order.status} />
+								<div class="order-actions">
+									<StatusPill status={order.status} />
+									<button
+										class="btn btn-secondary"
+										type="button"
+										disabled={reorderBusy !== ''}
+										onclick={() => reorder(order.id)}
+									>
+										{reorderBusy === order.id ? 'Adding…' : 'Reorder'}
+									</button>
+								</div>
 							</article>
 						{/each}
 					</div>
@@ -504,5 +560,15 @@
 			padding-top: 0;
 			border-top: 0;
 		}
+	}
+	.order-actions {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		flex-wrap: wrap;
+	}
+
+	.reorder-note {
+		margin: 0 0 12px;
 	}
 </style>

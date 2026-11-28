@@ -103,7 +103,7 @@ Webhook deliveries are signed with `X-Azahar-Signature: sha256=<hex>` over the r
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/plugins/storeops/search?q=&limit=` | Ranked product search with synonyms |
-| GET | `/api/plugins/storeops/admin/courier/rates?wilaya=&delivery_type=` | One dzship rate adapter |
+| GET | `/api/plugins/storeops/admin/courier/rates?wilaya=&delivery_type=` | Compares the dzship table with the configured partner adapter |
 | POST | `/api/plugins/storeops/admin/orders/{id}/label` | Printable label |
 | GET | `/api/plugins/storeops/admin/courier/labels?order_id=` | Label list |
 | GET/POST | `/api/plugins/storeops/admin/courier/manifests` | List or create a manifest |
@@ -129,13 +129,14 @@ Provider environment:
 | `AZAHAR_EMAIL_FROM` | Sender address |
 | `AZAHAR_SMS_URL` | SMS HTTP endpoint |
 | `AZAHAR_SMS_TOKEN` | SMS bearer token |
+| `AZAHAR_COURIER_RATE_URL` | Optional second rate adapter; answers `{"amount_cents":650,"eta_days":3}` for `?wilaya=&delivery_type=` |
 
-A message remains `failed` after a provider error so a bad configuration does not retry forever. The admin dispatch endpoint can be used after fixing the configuration.
+A failed message is retried after 1 minute, 5 minutes, 15 minutes, then hourly, up to five attempts. After that it stays `failed` so a bad configuration does not retry forever; the admin dispatch endpoint can be used after fixing it. The outbox also honours `provider_template` on each template, so WhatsApp can use a different approved template per event. When that field is empty, `AZAHAR_WHATSAPP_TEMPLATE` is the fallback, then plain text.
 
 ## Limits
 
-- Courier rates use one flat dzship table. Multi-carrier rate shopping and carrier-specific labels are the next step.
+- Courier rates compare the dzship flat table with one configured HTTP partner adapter. Carrier-specific label formats and more adapters are the next step.
 - Admin 2FA is enforced at login; the admin sign-in page asks for the authenticator code.
 - Reviews are moderated and rendered on the product page; the review submission form is not wired yet.
 - Search uses indexed `LIKE` ranking, not a full-text index.
-- The reorder endpoint returns priced lines; the account page does not call it yet.
+- The reorder endpoint returns priced lines and the account page adds them to the bag.

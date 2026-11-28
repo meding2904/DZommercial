@@ -1,9 +1,8 @@
 //! Courier rates, labels, manifests and the public tracking page.
 //!
-//! The rate endpoint is deliberately one flat adapter, not a real rate shop:
-//! it exposes the same home/stop-desk/deep-south table the storefront already
-//! charges so a future multi-carrier picker has a stable response to compare
-//! against. Labels are rendered locally as plain text; no courier API is called.
+//! The rate endpoint compares the built-in dzship table with an optional
+//! configured partner adapter and returns the quotes cheapest first. Labels are
+//! rendered locally as plain text; no courier API is called.
 
 use std::collections::HashMap;
 
@@ -37,9 +36,10 @@ pub const DEEP_SOUTH_WILAYAS: [i32; 6] = [11, 30, 33, 37, 47, 58];
 const MANIFEST_COLUMNS: &str = "id, provider, label_count, status, created_at, closed_at";
 const LABEL_COLUMNS: &str = "id, order_id, provider, tracking_number, label_data, created_at";
 
-/// One quote from the flat rate table.
+/// One rate quote from any adapter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateQuote {
+    pub provider: String,
     pub wilaya: i32,
     pub delivery_type: &'static str,
     pub amount_cents: i64,
@@ -75,11 +75,71 @@ pub fn quote_rate(wilaya: i32, delivery_type: &str) -> Option<RateQuote> {
         3
     };
     Some(RateQuote {
+        provider: RATE_PROVIDER.to_string(),
         wilaya,
         delivery_type,
         amount_cents,
         eta_days,
     })
+}
+
+/// A second adapter configured by the deployment. `AZAHAR_COURIER_RATE_URL`
+/// must answer `{"amount_cents": 650, "eta_days": 3}` for the query string
+/// `?wilaya=16&delivery_type=home`. Unset or unreachable means the comparison
+/// simply returns the dzship quote.
+async fn partner_quote(
+    client: &reqwest::Client,
+    wilaya: i32,
+    delivery_type: &'static str,
+) -> Option<RateQuote> {
+    let url = std::env::var("AZAHAR_COURIER_RATE_URL").ok()?;
+    let url = url.trim();
+    if url.is_empty() {
+        return None;
+    }
+    #[derive(serde::Deserialize)]
+    struct PartnerRate {
+        amount_cents: i64,
+        eta_days: i64,
+        #[serde(default)]
+        provider: String,
+    }
+    let response = client
+        .get(url)
+        .query(&[
+            ("wilaya", wilaya.to_string()),
+            ("delivery_type", delivery_type.to_string()),
+        ])
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let rate: PartnerRate = response.json().await.ok()?;
+    Some(RateQuote {
+        provider: if rate.provider.trim().is_empty() {
+            "partner".to_string()
+        } else {
+            rate.provider.trim().to_string()
+        },
+        wilaya,
+        delivery_type,
+        amount_cents: rate.amount_cents.max(0),
+        eta_days: rate.eta_days.max(0),
+    })
+}
+
+/// Cheapest first, then fastest, then stable provider name.
+#[must_use]
+pub fn compare_quotes(mut quotes: Vec<RateQuote>) -> Vec<RateQuote> {
+    quotes.sort_by(|left, right| {
+        left.amount_cents
+            .cmp(&right.amount_cents)
+            .then_with(|| left.eta_days.cmp(&right.eta_days))
+            .then_with(|| left.provider.cmp(&right.provider))
+    });
+    quotes
 }
 
 /// Renders the printable plain-text label for an order.
@@ -159,16 +219,31 @@ pub async fn rates(
 
     let wilaya = parse_wilaya(query.get("wilaya").map(String::as_str))?;
     let delivery_type = parse_delivery_type(query.get("delivery_type").map(String::as_str))?;
-    let quote = quote_rate(wilaya, delivery_type).ok_or_else(internal_error)?;
+    let primary = quote_rate(wilaya, delivery_type).ok_or_else(internal_error)?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|_| internal_error())?;
+    let mut quotes = vec![primary];
+    if let Some(partner) = partner_quote(&client, wilaya, delivery_type).await {
+        quotes.push(partner);
+    }
+    let quotes = compare_quotes(quotes);
+    let cheapest = quotes.first().ok_or_else(internal_error)?;
 
     Ok(json_response(
         200,
         &json!({
-            "provider": RATE_PROVIDER,
-            "wilaya": quote.wilaya,
-            "delivery_type": quote.delivery_type,
-            "amount_cents": quote.amount_cents,
-            "eta_days": quote.eta_days,
+            "provider": cheapest.provider,
+            "wilaya": cheapest.wilaya,
+            "delivery_type": cheapest.delivery_type,
+            "amount_cents": cheapest.amount_cents,
+            "eta_days": cheapest.eta_days,
+            "quotes": quotes.iter().map(|quote| json!({
+                "provider": quote.provider,
+                "amount_cents": quote.amount_cents,
+                "eta_days": quote.eta_days,
+            })).collect::<Vec<_>>(),
         }),
     ))
 }
@@ -695,5 +770,43 @@ mod tests {
         assert_eq!(format_dzd(60_000), "600.00 DZD");
         assert_eq!(format_dzd(125_050), "1250.50 DZD");
         assert_eq!(format_dzd(-1_205), "-12.05 DZD");
+    }
+}
+
+#[cfg(test)]
+mod rate_comparison_tests {
+    use super::*;
+
+    fn quote(provider: &str, amount_cents: i64, eta_days: i64) -> RateQuote {
+        RateQuote {
+            provider: provider.to_string(),
+            wilaya: 16,
+            delivery_type: "home",
+            amount_cents,
+            eta_days,
+        }
+    }
+
+    #[test]
+    fn comparison_orders_by_price_then_speed_then_name() {
+        let quotes = compare_quotes(vec![
+            quote("slow-cheap", 500, 5),
+            quote("fast", 700, 1),
+            quote("fast-cheap", 500, 2),
+        ]);
+        assert_eq!(
+            quotes
+                .iter()
+                .map(|quote| quote.provider.as_str())
+                .collect::<Vec<_>>(),
+            ["fast-cheap", "slow-cheap", "fast"]
+        );
+    }
+
+    #[test]
+    fn one_adapter_is_still_a_valid_comparison() {
+        let quotes = compare_quotes(vec![quote("dzship", 600, 3)]);
+        assert_eq!(quotes.len(), 1);
+        assert_eq!(quotes[0].provider, "dzship");
     }
 }

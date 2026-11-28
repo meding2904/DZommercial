@@ -56,10 +56,16 @@ pub fn manifest() -> Manifest {
 
 #[must_use]
 pub fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: "001_storeops".to_string(),
-        sql: include_str!("../migrations/001_storeops.sql").to_string(),
-    }]
+    vec![
+        Migration {
+            version: "001_storeops".to_string(),
+            sql: include_str!("../migrations/001_storeops.sql").to_string(),
+        },
+        Migration {
+            version: "002_storeops_templates".to_string(),
+            sql: include_str!("../migrations/002_storeops_templates.sql").to_string(),
+        },
+    ]
 }
 
 pub fn storeops_routes() -> Router<AppState> {

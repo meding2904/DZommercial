@@ -18,6 +18,7 @@ use azahar_httpapi::respond::{ApiProblem, json_response, problem, problem_fields
 use azahar_httpapi::session_layer::SessionUser;
 use azahar_ids::new as new_id;
 use azahar_store::{Store, StoreError};
+use chrono::Utc;
 use libsql::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -56,6 +57,7 @@ pub struct Template {
     pub locale: String,
     pub subject: String,
     pub body: String,
+    pub provider_template: String,
     pub active: bool,
 }
 
@@ -93,6 +95,7 @@ struct CreateTemplateRequest {
     locale: String,
     subject: String,
     body: String,
+    provider_template: String,
     active: Option<bool>,
 }
 
@@ -114,6 +117,7 @@ struct PendingMessage {
     attempts: i64,
     subject: String,
     body: String,
+    provider_template: String,
 }
 
 struct Providers {
@@ -349,24 +353,38 @@ pub async fn dispatch_pending(store: &Store) -> Result<(i64, i64, Vec<Value>), A
                 &message.recipient,
                 &subject,
                 &body,
+                &message.provider_template,
             )
             .await
         };
 
         let attempts = message.attempts + 1;
-        let (status, error, sent_at) = match outcome {
+        let (status, error, sent_at, scheduled_at) = match outcome {
             Ok(()) => {
                 sent += 1;
-                ("sent", String::new(), now_iso())
+                ("sent", String::new(), now_iso(), String::new())
             }
             Err(error) => {
                 failed += 1;
-                ("failed", truncate(&error, MAX_ERROR_CHARS), String::new())
+                let error = truncate(&error, MAX_ERROR_CHARS);
+                if attempts < MAX_ATTEMPTS {
+                    ("pending", error, String::new(), retry_at(attempts))
+                } else {
+                    ("failed", error, String::new(), String::new())
+                }
             }
         };
-        finish_message(conn, &message.id, attempts, status, &error, &sent_at)
-            .await
-            .map_err(|_| internal_error())?;
+        finish_message(
+            conn,
+            &message.id,
+            attempts,
+            status,
+            &error,
+            &sent_at,
+            &scheduled_at,
+        )
+        .await
+        .map_err(|_| internal_error())?;
         results.push(json!({
             "id": message.id,
             "channel": message.channel,
@@ -433,6 +451,7 @@ async fn create_template(
         locale: normalize_locale(&input.locale),
         subject: input.subject.trim().to_string(),
         body,
+        provider_template: input.provider_template.trim().to_string(),
         active: input.active.unwrap_or(true),
     };
     insert_template(state.store.conn(), &template).await?;
@@ -492,7 +511,7 @@ async fn query_template(
 ) -> Result<Option<Template>, StoreError> {
     let mut rows = conn
         .query(
-            "SELECT id, channel, event, locale, subject, body, active
+            "SELECT id, channel, event, locale, subject, body, provider_template, active
              FROM storeops_notification_templates
              WHERE channel = ? AND event = ? AND locale = ? AND active = 1",
             params![channel, event, locale],
@@ -507,7 +526,7 @@ async fn query_template(
 async fn query_templates(conn: &Connection) -> Result<Vec<Template>, StoreError> {
     let mut rows = conn
         .query(
-            "SELECT id, channel, event, locale, subject, body, active
+            "SELECT id, channel, event, locale, subject, body, provider_template, active
              FROM storeops_notification_templates
              ORDER BY channel, event, locale",
             (),
@@ -521,7 +540,7 @@ async fn query_templates(conn: &Connection) -> Result<Vec<Template>, StoreError>
 }
 
 fn scan_template(row: &Row) -> Result<Template, StoreError> {
-    let active: i64 = row.get(6)?;
+    let active: i64 = row.get(7)?;
     Ok(Template {
         id: row.get(0)?,
         channel: row.get(1)?,
@@ -529,6 +548,7 @@ fn scan_template(row: &Row) -> Result<Template, StoreError> {
         locale: row.get(3)?,
         subject: row.get(4)?,
         body: row.get(5)?,
+        provider_template: row.get(6)?,
         active: active != 0,
     })
 }
@@ -537,8 +557,8 @@ async fn insert_template(conn: &Connection, template: &Template) -> Result<(), A
     let result = conn
         .execute(
             "INSERT INTO storeops_notification_templates
-             (id, channel, event, locale, subject, body, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+             (id, channel, event, locale, subject, body, provider_template, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 template.id.clone(),
                 template.channel.clone(),
@@ -546,6 +566,7 @@ async fn insert_template(conn: &Connection, template: &Template) -> Result<(), A
                 template.locale.clone(),
                 template.subject.clone(),
                 template.body.clone(),
+                template.provider_template.clone(),
                 if template.active { 1_i64 } else { 0_i64 }
             ],
         )
@@ -656,13 +677,14 @@ async fn pending_messages(conn: &Connection) -> Result<Vec<PendingMessage>, Stor
     let mut rows = conn
         .query(
             "SELECT o.id, o.channel, o.recipient, o.payload, o.attempts,
-                    COALESCE(t.subject, ''), COALESCE(t.body, '')
+                    COALESCE(t.subject, ''), COALESCE(t.body, ''),
+                    COALESCE(t.provider_template, '')
              FROM storeops_notification_outbox o
              LEFT JOIN storeops_notification_templates t ON t.id = o.template_id
-             WHERE o.status = 'pending'
+             WHERE o.status = 'pending' AND o.scheduled_at <= ?
              ORDER BY o.scheduled_at, o.id
              LIMIT ?",
-            params![DISPATCH_LIMIT],
+            params![now_iso(), DISPATCH_LIMIT],
         )
         .await?;
     let mut pending = Vec::new();
@@ -676,6 +698,7 @@ async fn pending_messages(conn: &Connection) -> Result<Vec<PendingMessage>, Stor
             attempts: row.get(4)?,
             subject: row.get(5)?,
             body: row.get(6)?,
+            provider_template: row.get(7)?,
         });
     }
     Ok(pending)
@@ -688,15 +711,43 @@ async fn finish_message(
     status: &str,
     error: &str,
     sent_at: &str,
+    scheduled_at: &str,
 ) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE storeops_notification_outbox
-         SET status = ?, attempts = ?, last_error = ?, sent_at = ?
+         SET status = ?, attempts = ?, last_error = ?, sent_at = ?,
+             scheduled_at = CASE WHEN ? = '' THEN scheduled_at ELSE ? END
          WHERE id = ?",
-        params![status, attempts, error, sent_at, id],
+        params![
+            status,
+            attempts,
+            error,
+            sent_at,
+            scheduled_at,
+            scheduled_at,
+            id
+        ],
     )
     .await?;
     Ok(())
+}
+
+const MAX_ATTEMPTS: i64 = 5;
+
+/// Seconds before the next attempt: 1 minute, 5 minutes, 15 minutes, 1 hour.
+#[must_use]
+pub fn backoff_seconds(attempts: i64) -> i64 {
+    match attempts {
+        1 => 60,
+        2 => 300,
+        3 => 900,
+        _ => 3_600,
+    }
+}
+
+fn retry_at(attempts: i64) -> String {
+    (Utc::now() + chrono::Duration::seconds(backoff_seconds(attempts)))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 async fn deliver(
@@ -706,9 +757,10 @@ async fn deliver(
     recipient: &str,
     subject: &str,
     body: &str,
+    provider_template: &str,
 ) -> Result<(), String> {
     match channel {
-        "whatsapp" => send_whatsapp(client, providers, recipient, body).await,
+        "whatsapp" => send_whatsapp(client, providers, recipient, body, provider_template).await,
         "email" => send_email(client, providers, recipient, subject, body).await,
         "sms" => send_sms(client, providers, recipient, body).await,
         other => Err(format!("Unknown notification channel: {other}")),
@@ -720,11 +772,17 @@ async fn send_whatsapp(
     providers: &Providers,
     recipient: &str,
     body: &str,
+    provider_template: &str,
 ) -> Result<(), String> {
     if providers.whatsapp_phone_id.is_empty() || providers.whatsapp_token.is_empty() {
         return Err("WhatsApp is not configured.".to_string());
     }
-    let payload = if providers.whatsapp_template.is_empty() {
+    let template_name = if provider_template.trim().is_empty() {
+        providers.whatsapp_template.as_str()
+    } else {
+        provider_template.trim()
+    };
+    let payload = if template_name.is_empty() {
         json!({
             "messaging_product": "whatsapp",
             "to": recipient,
@@ -737,7 +795,7 @@ async fn send_whatsapp(
             "to": recipient,
             "type": "template",
             "template": {
-                "name": &providers.whatsapp_template,
+                "name": template_name,
                 "language": { "code": "en" },
                 "components": [{
                     "type": "body",
@@ -889,5 +947,25 @@ mod tests {
         assert_eq!(render("no placeholders", &payload), "no placeholders");
         assert_eq!(render("broken {{name", &payload), "broken {{name");
         assert_eq!(render("{{name}}", &Value::Null), "{{name}}");
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn retry_backoff_grows_and_caps_at_one_hour() {
+        assert_eq!(backoff_seconds(1), 60);
+        assert_eq!(backoff_seconds(2), 300);
+        assert_eq!(backoff_seconds(3), 900);
+        assert_eq!(backoff_seconds(4), 3_600);
+        assert_eq!(backoff_seconds(5), 3_600);
+    }
+
+    #[test]
+    fn retry_time_is_in_the_future() {
+        let retry = retry_at(1);
+        assert!(retry > now_iso());
     }
 }

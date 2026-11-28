@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { apiFetch } from '#lib/api';
 	import ProductCard from '#lib/components/ProductCard.svelte';
 	import ProductImage from '#lib/components/ProductImage.svelte';
 	import AddToBag from '#lib/components/store/AddToBag.svelte';
@@ -35,6 +37,30 @@
 			.map((field) => ({ field, values: product.attributes[field.key] ?? [] }))
 			.filter((entry) => entry.values.length > 0)
 	);
+
+	type Review = {
+		id: string;
+		author: string;
+		rating: number;
+		title: string;
+		body: string;
+		created_at: string;
+	};
+	let reviews = $state<Review[]>([]);
+	let reviewSummary = $state<{ average_rating: number; count: number }>({ average_rating: 0, count: 0 });
+
+	onMount(() => {
+		apiFetch<{ reviews: Review[]; average_rating: number; count: number }>(
+			`/plugins/storeops/products/${encodeURIComponent(product.id)}/reviews`
+		)
+			.then((data) => {
+				reviews = data.reviews;
+				reviewSummary = { average_rating: data.average_rating, count: data.count };
+			})
+			.catch(() => {
+				// Reviews are optional; the product page must still render.
+			});
+	});
 </script>
 
 <svelte:head>
@@ -149,6 +175,33 @@
 </div>
 
 {#if related.length > 0}
+	<section class="reviews" aria-labelledby="reviews-title">
+		<div class="reviews-head">
+			<h2 id="reviews-title">Reviews</h2>
+			{#if reviewSummary.count > 0}
+				<p class="reviews-score">
+					{reviewSummary.average_rating.toFixed(1)} / 5 · {reviewSummary.count} review{reviewSummary.count === 1 ? '' : 's'}
+				</p>
+			{/if}
+		</div>
+		{#if reviews.length === 0}
+			<p class="muted">No reviews yet.</p>
+		{:else}
+			<ul class="review-list">
+				{#each reviews as review (review.id)}
+					<li>
+						<div class="review-meta">
+							<strong>{review.author}</strong>
+							<span aria-label={`${review.rating} out of 5`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span>
+						</div>
+						{#if review.title}<h3>{review.title}</h3>{/if}
+						{#if review.body}<p>{review.body}</p>{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+
 	<section class="related" aria-labelledby="related-title">
 		<div class="wrap">
 			<div class="section-head">

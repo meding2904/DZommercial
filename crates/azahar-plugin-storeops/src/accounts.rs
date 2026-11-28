@@ -34,6 +34,7 @@ use crate::helpers;
 use crate::notifications;
 
 const ADDRESSES_PATH: &str = "/api/account/addresses";
+const REORDER_PATH: &str = "/api/account/orders/{id}/reorder";
 const ADDRESS_PATH: &str = "/api/account/addresses/{id}";
 const FORGOT_PATH: &str = "/api/auth/password/forgot";
 const RESET_PATH: &str = "/api/auth/password/reset";
@@ -78,6 +79,52 @@ pub fn routes() -> Router<AppState> {
         .route(EMAIL_VERIFY_PATH, post(verify_email))
         .route(TWO_FACTOR_SETUP_PATH, post(two_factor_setup))
         .route(TWO_FACTOR_ENABLE_PATH, post(two_factor_enable))
+        .route(REORDER_PATH, post(reorder))
+}
+
+async fn reorder(
+    State(state): State<AppState>,
+    session_user: SessionUser,
+    Path(id): Path<String>,
+) -> Result<Response, ApiProblem> {
+    let user = helpers::current_user(&state, session_user.id()).await?;
+    let order = state
+        .store
+        .order_by_id(&id)
+        .await
+        .map_err(|error| match error {
+            StoreError::NotFound => problem(404, "not_found", "Order not found."),
+            _ => internal_error(),
+        })?;
+    if order.user_id.as_deref() != Some(user.id.as_str()) {
+        return Err(problem(404, "not_found", "Order not found."));
+    }
+    let items = state
+        .store
+        .order_items(&order.id)
+        .await
+        .map_err(|_| internal_error())?;
+    let mut lines = Vec::with_capacity(items.len());
+    for item in items {
+        let product = state.store.product_by_id(&item.product_id, true).await.ok();
+        let available = product
+            .as_ref()
+            .is_some_and(|product| product.stock >= item.quantity && product.active);
+        lines.push(json!({
+            "product_id": item.product_id,
+            "slug": item.slug,
+            "name": item.name,
+            "image": item.image,
+            "options": item.options,
+            "quantity": item.quantity,
+            "unit_price_cents": product.as_ref().map_or(item.unit_price_cents, |product| product.effective_price_cents(Utc::now())),
+            "available": available,
+        }));
+    }
+    Ok(json_response(
+        200,
+        &json!({ "order": { "id": order.id, "number": order.number }, "items": lines }),
+    ))
 }
 
 /// One saved delivery address.

@@ -43,9 +43,19 @@ pub async fn run(store: Arc<Store>, shutdown: CancellationToken) {
 }
 
 pub async fn poll_order_events(store: &Store) -> Result<usize, StoreError> {
-    let cursor = read_state(store, ORDER_CURSOR)
-        .await?
-        .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_string());
+    let Some(cursor) = read_state(store, ORDER_CURSOR).await? else {
+        let mut rows = store
+            .conn()
+            .query(
+                "SELECT COALESCE(MAX(created_at), '1970-01-01T00:00:00Z') FROM orders",
+                (),
+            )
+            .await?;
+        let row = rows.next().await?.ok_or(StoreError::NotFound)?;
+        let latest: String = row.get(0)?;
+        write_state(store, ORDER_CURSOR, &latest).await?;
+        return Ok(0);
+    };
     let mut rows = store
         .conn()
         .query(

@@ -7,6 +7,8 @@
 	import ProductImage from '#lib/components/ProductImage.svelte';
 	import AddToBag from '#lib/components/store/AddToBag.svelte';
 	import { money } from '#lib/format';
+import { categoryLabel } from '#lib/i18n';
+	import { pluginFieldLabel, pluginSummary } from '#lib/i18n';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -109,7 +111,7 @@
 		<span aria-hidden="true">/</span>
 		<a href="/shop">Shop</a>
 		<span aria-hidden="true">/</span>
-		<a href={`/shop?category=${product.category.slug}`}>{product.category.name}</a>
+		<a href={`/shop?category=${product.category.slug}`}>{categoryLabel(product.category.slug, product.category.name)}</a>
 		<span aria-hidden="true">/</span>
 		<span aria-current="page">{product.name}</span>
 	</nav>
@@ -158,7 +160,7 @@
 			<p class="product-desc">{product.description}</p>
 
 			{#if product.plugin_id !== 'core' && product.plugin_summary}
-				<p class="plugin-note">{product.plugin_summary}</p>
+				<p class="plugin-note">{pluginSummary(product.plugin_id, product.plugin_summary)}</p>
 			{/if}
 
 			{#key product.id}
@@ -168,12 +170,12 @@
 			{#each pluginDetails as entry (entry.field.key)}
 				{#if entry.field.type === 'textarea'}
 					<section class="detail-section" aria-labelledby={`detail-${entry.field.key}`}>
-						<h2 class="meta" id={`detail-${entry.field.key}`}>{entry.field.label}</h2>
+						<h2 class="meta" id={`detail-${entry.field.key}`}>{pluginFieldLabel(entry.field.key, entry.field.label)}</h2>
 						<p>{entry.values[0]}</p>
 					</section>
 				{:else if entry.field.type === 'list'}
 					<section class="detail-section" aria-labelledby={`detail-${entry.field.key}`}>
-						<h2 class="meta" id={`detail-${entry.field.key}`}>{entry.field.label}</h2>
+						<h2 class="meta" id={`detail-${entry.field.key}`}>{pluginFieldLabel(entry.field.key, entry.field.label)}</h2>
 						<ul class="ingredient-tags">
 							{#each entry.values as value (value)}
 								<li>{value}</li>
@@ -187,7 +189,7 @@
 				{#each pluginDetails as entry (entry.field.key)}
 					{#if entry.field.type === 'text'}
 						<div class="spec">
-							<dt>{entry.field.label}</dt>
+							<dt>{pluginFieldLabel(entry.field.key, entry.field.label)}</dt>
 							<dd>{entry.values[0]}</dd>
 						</div>
 					{/if}
@@ -196,7 +198,7 @@
 					<dt>Category</dt>
 					<dd>
 						<a class="spec-link" href={`/shop?category=${product.category.slug}`}>
-							{product.category.name}
+							{categoryLabel(product.category.slug, product.category.name)}
 						</a>
 					</dd>
 				</div>

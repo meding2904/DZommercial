@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import ProductCard from '#lib/components/ProductCard.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
+	import { categoryLabel } from '#lib/i18n';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -144,7 +145,7 @@
 							aria-current={activeCategory === category.slug ? 'page' : undefined}
 							onclick={() => (filtersOpen = false)}
 						>
-							{category.name}
+							{categoryLabel(category.slug, category.name)}
 						</a>
 					{/each}
 				</div>

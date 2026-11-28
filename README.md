@@ -711,9 +711,9 @@ timestamps and session tokens are normalised before comparison.
 
 ## Upcoming
 
-- WhatsApp template selection per event, multi-carrier rate shopping and the 2FA login
-  challenge UI. The store operations plugin already ships the WhatsApp Cloud API sender,
-  courier labels and 2FA enrollment.
+- Per-event WhatsApp template selection and multi-carrier rate shopping. The store operations
+  plugin already ships the WhatsApp Cloud API sender, courier labels and the 2FA login
+  challenge.
 
 ## License
 

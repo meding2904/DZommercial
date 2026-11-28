@@ -12,9 +12,9 @@ use axum::Router;
 use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::routing::get;
-use azahar_httpapi::AppState;
 use azahar_httpapi::middleware::internal_error;
 use azahar_httpapi::respond::{ApiProblem, json_response, problem_fields};
+use azahar_httpapi::{AppState, CurrentLanguage};
 use libsql::{Connection, Value};
 use serde::Serialize;
 use serde_json::json;
@@ -229,6 +229,7 @@ async fn candidates(
 /// `GET /api/plugins/storeops/search?q=&limit=20`.
 async fn search(
     State(state): State<AppState>,
+    current: CurrentLanguage,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiProblem> {
     helpers::ensure_plugin(&state)?;
@@ -271,7 +272,7 @@ async fn search(
 
     Ok(json_response(
         200,
-        &json!({ "query": raw, "results": results }),
+        &json!({ "query": raw, "language": current.0.code(), "results": results }),
     ))
 }
 

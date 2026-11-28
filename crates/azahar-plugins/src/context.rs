@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::{Env, Problem, SettingsError};
+use crate::{Env, Language, Problem, SettingsError};
 
 /// The subset of a request context a plugin receives from the host.
 #[derive(Clone)]
@@ -20,6 +20,8 @@ pub struct Context {
     pub plugin_id: String,
     pub user_id: String,
     pub user_role: String,
+    /// The language resolved for this request.
+    pub language: Language,
 }
 
 impl Context {

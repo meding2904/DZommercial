@@ -19,6 +19,7 @@ pub mod handlers_orders;
 pub mod handlers_plugins;
 pub mod handlers_shipments;
 pub mod handlers_shipping;
+pub mod language;
 pub mod middleware;
 pub mod ratelimit;
 pub mod respond;
@@ -35,6 +36,7 @@ pub use dto::{
     TeamMemberDto, UserDto, UserEnvelope, to_order, to_product, to_products, to_user,
 };
 pub use extract::{BODY_LIMIT, JsonBody, RawFields, client_ip, decode_json};
+pub use language::CurrentLanguage;
 pub use middleware::{CurrentUser, RequestId};
 pub use respond::{ApiProblem, problem, problem_fields};
 pub use router::build_router;

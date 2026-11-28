@@ -9,12 +9,14 @@
 //! supplies the handlers.
 
 mod context;
+mod language;
 mod manifest;
 mod plugin;
 mod registry;
 mod settings;
 
 pub use context::{Context, decode_body, error_body, write_json};
+pub use language::Language;
 pub use manifest::*;
 pub use plugin::*;
 pub use registry::*;

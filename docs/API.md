@@ -11,6 +11,9 @@ RFC 3339 strings in UTC.
 - Cookie: `azahar_session`, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` in production.
 - CSRF cookie: `azahar_csrf`, a 64-character lowercase hex token, readable by the page,
   `SameSite=Lax`, `Path=/`, `Secure` in production.
+- Language: `X-Azahar-Language`, then `?lang=`, then the `azahar_locale` cookie, then
+  `Accept-Language`. Supported values are `en`, `fr` and `ar`; the response carries
+  `Content-Language`. The storefront sends `Accept-Language` automatically.
 - `GET` and `HEAD` are safe.
 - Every `POST`, `PATCH`, `PUT` and `DELETE` must carry `X-Requested-With: azahar-web`, an
   `Origin` header equal to `APP_ORIGIN`, and `X-CSRF-Token` with the same value as the

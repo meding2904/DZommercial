@@ -40,7 +40,12 @@
 	let couponCode = $state('');
 	let couponError = $state('');
 	let couponBusy = $state(false);
-	let coupon = $state<{ valid: boolean; discount_cents: number; message: string } | null>(null);
+	let coupon = $state<{
+		valid: boolean;
+		discount_cents: number;
+		kind: string;
+		message: string;
+	} | null>(null);
 
 	// The page keeps the contact and address details; the delivery map owns the
 	// wilaya, commune and stop desk, and the human check owns its own state.
@@ -65,7 +70,15 @@
 	});
 
 	const shipping = $derived(shippingFor(cart.subtotal));
-	const discount = $derived(coupon?.valid ? coupon.discount_cents : 0);
+	const discount = $derived(
+		coupon?.valid
+			? coupon.discount_cents > 0
+				? coupon.discount_cents
+				: coupon.kind === 'free_shipping'
+					? shipping
+					: 0
+			: 0
+	);
 	const total = $derived(Math.max(0, cart.subtotal + shipping - discount));
 	const hasStockIssue = $derived(
 		cart.items.some((line) => line.stock < 1 || line.quantity > line.stock)
@@ -107,10 +120,11 @@
 			const result = await apiFetch<{
 				valid: boolean;
 				discount_cents: number;
+				kind: string;
 				message: string;
 			}>('/plugins/storeops/coupons/validate', {
 				method: 'POST',
-				body: { code, subtotal_cents: cart.subtotal }
+				body: { code, subtotal_cents: cart.subtotal, shipping_cents: shipping }
 			});
 			if (result.valid) coupon = result;
 			else couponError = result.message;
@@ -184,6 +198,11 @@
 		} catch (err) {
 			let refreshed = false;
 			if (err instanceof ApiError) {
+				const couponMessage = err.fields.coupon ?? '';
+				if (couponMessage) {
+					coupon = null;
+					couponError = couponMessage;
+				}
 				if (err.code === 'price_changed') {
 					await cart.refreshPrices();
 					formError =
@@ -712,6 +731,8 @@
 							autocomplete="off"
 							placeholder={t('checkout.couponPlaceholder')}
 							bind:value={couponCode}
+							aria-invalid={couponError ? 'true' : undefined}
+							aria-describedby={couponError ? 'coupon-error' : undefined}
 							oninput={() => {
 								coupon = null;
 								couponError = '';
@@ -722,7 +743,7 @@
 						</button>
 					</div>
 					{#if couponError}
-						<p class="field-error">{couponError}</p>
+						<p class="field-error" id="coupon-error" role="alert">{couponError}</p>
 					{:else if coupon?.valid}
 						<p class="meta">{t('checkout.couponApplied')}</p>
 					{/if}

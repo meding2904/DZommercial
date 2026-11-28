@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 
 use crate::helpers::{admin_user, ensure_plugin, now_iso};
+use crate::notifications;
 
 pub const WEBHOOKS_PATH: &str = "/api/plugins/storeops/admin/webhooks";
 pub const WEBHOOK_ID_PATH: &str = "/api/plugins/storeops/admin/webhooks/{id}";
@@ -41,6 +42,10 @@ const PROVIDER_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ERROR_CHARS: usize = 500;
 const SIGNATURE_HEADER: &str = "X-Azahar-Signature";
 const EVENT_HEADER: &str = "X-Azahar-Event";
+
+/// The worker and the admin dispatch route both drain the delivery queue. One
+/// process-wide guard keeps them from picking up the same batch twice.
+static DISPATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -364,6 +369,7 @@ async fn dispatch(
 }
 
 pub async fn dispatch_pending(store: &Store) -> Result<(i64, i64, Vec<Value>), ApiProblem> {
+    let _guard = DISPATCH_LOCK.lock().await;
     let conn = store.conn();
     let pending = pending_deliveries(conn)
         .await
@@ -397,19 +403,31 @@ pub async fn dispatch_pending(store: &Store) -> Result<(i64, i64, Vec<Value>), A
         };
 
         let attempts = pending.attempts + 1;
-        let (status, error, delivered_at) = match outcome {
+        let (status, error, delivered_at, next_attempt_at) = match outcome {
             Ok(()) => {
                 sent += 1;
-                ("sent", String::new(), now_iso())
+                ("sent", String::new(), now_iso(), String::new())
             }
             Err(error) => {
                 failed += 1;
-                ("failed", truncate(&error, MAX_ERROR_CHARS), String::new())
+                let error = truncate(&error, MAX_ERROR_CHARS);
+                match retry_schedule(attempts) {
+                    Some(next) => ("pending", error, String::new(), next),
+                    None => ("failed", error, String::new(), String::new()),
+                }
             }
         };
-        finish_delivery(conn, &pending.id, attempts, status, &error, &delivered_at)
-            .await
-            .map_err(|_| internal_error())?;
+        finish_delivery(
+            conn,
+            &pending.id,
+            attempts,
+            status,
+            &error,
+            &delivered_at,
+            &next_attempt_at,
+        )
+        .await
+        .map_err(|_| internal_error())?;
         results.push(json!({
             "id": pending.id,
             "endpoint_id": pending.endpoint_id,
@@ -652,9 +670,10 @@ async fn pending_deliveries(conn: &Connection) -> Result<Vec<PendingDelivery>, S
              FROM storeops_webhook_deliveries d
              JOIN storeops_webhook_endpoints e ON e.id = d.endpoint_id
              WHERE d.status = 'pending'
+               AND (d.next_attempt_at = '' OR d.next_attempt_at <= ?)
              ORDER BY d.created_at, d.id
              LIMIT ?",
-            params![DISPATCH_LIMIT],
+            params![now_iso(), DISPATCH_LIMIT],
         )
         .await?;
     let mut pending = Vec::new();
@@ -713,15 +732,22 @@ async fn finish_delivery(
     status: &str,
     error: &str,
     delivered_at: &str,
+    next_attempt_at: &str,
 ) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE storeops_webhook_deliveries
-         SET status = ?, attempts = ?, last_error = ?, delivered_at = ?
+         SET status = ?, attempts = ?, last_error = ?, delivered_at = ?, next_attempt_at = ?
          WHERE id = ?",
-        params![status, attempts, error, delivered_at, id],
+        params![status, attempts, error, delivered_at, next_attempt_at, id],
     )
     .await?;
     Ok(())
+}
+
+/// The next attempt instant while the delivery has attempts left, or `None`
+/// once the limit is reached and the delivery should be marked failed.
+fn retry_schedule(attempts: i64) -> Option<String> {
+    (attempts < notifications::MAX_ATTEMPTS).then(|| notifications::retry_at(attempts))
 }
 
 async fn query_api_keys(conn: &Connection) -> Result<Vec<ApiKey>, StoreError> {
@@ -840,5 +866,121 @@ mod tests {
         assert!(!valid_http_url("https://"));
         assert!(!valid_http_url("https://exa mple.com"));
         assert!(!valid_http_url(""));
+    }
+
+    #[test]
+    fn failures_retry_until_the_attempt_limit() {
+        assert_eq!(notifications::backoff_seconds(1), 60);
+        assert_eq!(notifications::backoff_seconds(2), 300);
+        assert_eq!(notifications::backoff_seconds(3), 900);
+        assert_eq!(notifications::backoff_seconds(4), 3_600);
+        assert!(retry_schedule(1).expect("first retry") > now_iso());
+        assert!(retry_schedule(4).expect("fourth retry") > now_iso());
+        assert_eq!(retry_schedule(notifications::MAX_ATTEMPTS), None);
+    }
+
+    async fn store() -> Store {
+        let database = libsql::Builder::new_local(":memory:")
+            .build()
+            .await
+            .expect("open");
+        let store = Store::new(database).expect("store");
+        store
+            .conn()
+            .execute(
+                "CREATE TABLE storeops_webhook_endpoints (
+                    id TEXT PRIMARY KEY, url TEXT NOT NULL, secret TEXT NOT NULL,
+                    events TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                )",
+                (),
+            )
+            .await
+            .expect("endpoints");
+        store
+            .conn()
+            .execute(
+                "CREATE TABLE storeops_webhook_deliveries (
+                    id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL, event TEXT NOT NULL,
+                    payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+                    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT '',
+                    next_attempt_at TEXT NOT NULL DEFAULT ''
+                )",
+                (),
+            )
+            .await
+            .expect("deliveries");
+        store
+            .conn()
+            .execute(
+                "INSERT INTO storeops_webhook_endpoints
+                 (id, url, secret, events, active, created_at)
+                 VALUES ('whk_1', 'https://example.com/hook', 'whsec_test', '[\"*\"]', 1, ?)",
+                params![now_iso()],
+            )
+            .await
+            .expect("endpoint");
+        store
+    }
+
+    async fn insert_row(store: &Store, id: &str, status: &str, next_attempt_at: &str) {
+        store
+            .conn()
+            .execute(
+                "INSERT INTO storeops_webhook_deliveries
+                 (id, endpoint_id, event, payload, status, attempts, last_error,
+                  created_at, delivered_at, next_attempt_at)
+                 VALUES (?, 'whk_1', 'order.created', '{}', ?, 0, '', ?, '', ?)",
+                params![id, status, now_iso(), next_attempt_at],
+            )
+            .await
+            .expect("delivery");
+    }
+
+    #[tokio::test]
+    async fn dispatch_only_picks_up_due_pending_deliveries() {
+        let store = store().await;
+        insert_row(&store, "whd_due", "pending", "").await;
+        insert_row(&store, "whd_past_due", "pending", "1970-01-01T00:00:00Z").await;
+        insert_row(&store, "whd_waiting", "pending", "2999-01-01T00:00:00Z").await;
+        insert_row(&store, "whd_sent", "sent", "").await;
+        insert_row(&store, "whd_failed", "failed", "").await;
+
+        let pending = pending_deliveries(store.conn()).await.expect("pending");
+        let mut ids: Vec<&str> = pending.iter().map(|row| row.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec!["whd_due", "whd_past_due"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_delivery_stays_pending_until_its_next_attempt() {
+        let store = store().await;
+        insert_row(&store, "whd_1", "pending", "").await;
+        let next = retry_schedule(1).expect("retry");
+        finish_delivery(store.conn(), "whd_1", 1, "pending", "boom", "", &next)
+            .await
+            .expect("finish");
+
+        let mut rows = store
+            .conn()
+            .query(
+                "SELECT status, attempts, next_attempt_at
+                 FROM storeops_webhook_deliveries WHERE id = 'whd_1'",
+                (),
+            )
+            .await
+            .expect("query");
+        let row = rows.next().await.expect("row").expect("row");
+        assert_eq!(row.get::<String>(0).expect("status"), "pending");
+        assert_eq!(row.get::<i64>(1).expect("attempts"), 1);
+        assert_eq!(row.get::<String>(2).expect("next"), next);
+        assert!(next > now_iso());
+        assert!(
+            pending_deliveries(store.conn())
+                .await
+                .expect("pending")
+                .is_empty()
+        );
     }
 }

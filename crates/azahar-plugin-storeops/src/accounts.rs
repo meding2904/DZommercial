@@ -287,6 +287,12 @@ struct EnableTwoFactorPayload {
     code: String,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct SetupTwoFactorPayload {
+    code: Option<String>,
+}
+
 /// A trimmed address before validation.
 #[derive(Debug)]
 struct AddressDraft {
@@ -335,6 +341,11 @@ fn invalid_token() -> ApiProblem {
 
 fn dev_auth_tokens() -> bool {
     std::env::var("AZAHAR_DEV_AUTH_TOKENS").is_ok_and(|value| value.trim() == "1")
+}
+
+/// The reset page URL the email template renders as `{{link}}`.
+fn password_reset_link(app_origin: &str, token: &str) -> String {
+    format!("{}/account?reset={token}", app_origin.trim_end_matches('/'))
 }
 
 fn ok_response(status: u16, dev_token: Option<String>) -> Response {
@@ -777,13 +788,14 @@ async fn forgot_password(
                 .await;
                 match issued {
                     Ok(token) => {
+                        let link = password_reset_link(&state.cfg.app_origin, &token);
                         let queued = notifications::enqueue(
                             &state.store,
                             "email",
                             &user.email,
                             "password_reset",
                             "en",
-                            &json!({ "token": token, "name": user.name }),
+                            &json!({ "token": token, "name": user.name, "link": link }),
                         )
                         .await;
                         if queued.is_err() {
@@ -1005,12 +1017,68 @@ async fn verify_email(
 
 /// `POST /api/plugins/storeops/admin/2fa/setup`: writes a fresh secret and
 /// keeps the factor disabled until a code proves the authenticator is set up.
+///
+/// An already enabled factor is only replaced when the caller proves possession
+/// with a current code; otherwise a lost session could silently swap the secret.
 async fn two_factor_setup(
     State(state): State<AppState>,
     session_user: SessionUser,
+    request: Request,
 ) -> Result<Response, ApiProblem> {
     let user = helpers::admin_user(&state, session_user.id()).await?;
     helpers::ensure_plugin(&state)?;
+
+    let bytes = helpers::body_bytes(request, BODY_LIMIT).await?;
+    let payload: SetupTwoFactorPayload = if bytes.iter().all(u8::is_ascii_whitespace) {
+        SetupTwoFactorPayload::default()
+    } else {
+        helpers::parse_body(&bytes)?
+    };
+
+    let existing = {
+        let mut rows = state
+            .store
+            .conn()
+            .query(
+                "SELECT secret, enabled FROM storeops_admin_2fa WHERE user_id = ?",
+                params![user.id.clone()],
+            )
+            .await
+            .map_err(|_| internal_error())?;
+        match rows.next().await.map_err(|_| internal_error())? {
+            Some(row) => Some((
+                row.get::<String>(0).map_err(|_| internal_error())?,
+                row.get::<i64>(1).map_err(|_| internal_error())? != 0,
+            )),
+            None => None,
+        }
+    };
+
+    if let Some((sealed, true)) = existing {
+        let secret = azahar_secrets::SecretBox::new(&state.cfg.plugin_secret_key)
+            .decrypt(&sealed)
+            .map_err(|_| internal_error())?;
+        let secret = String::from_utf8(secret).map_err(|_| internal_error())?;
+        let Some(secret_bytes) = decode_secret(&secret) else {
+            return Err(internal_error());
+        };
+        let valid = payload
+            .code
+            .as_deref()
+            .is_some_and(|code| verify_totp(&secret_bytes, code.trim(), unix_now()));
+        if !valid {
+            return Err(problem_fields(
+                422,
+                "validation_error",
+                "Check the marked fields.",
+                HashMap::from([(
+                    "code".to_string(),
+                    "Enter a current code from your authenticator app to replace the enabled factor."
+                        .to_string(),
+                )]),
+            ));
+        }
+    }
 
     let secret = encode_secret(&secret_bytes());
     let sealed = azahar_secrets::SecretBox::new(&state.cfg.plugin_secret_key)
@@ -1272,6 +1340,22 @@ mod tests {
         assert_eq!(
             url,
             "otpauth://totp/Azahar:admin%40example.com?secret=ABCDEF&issuer=Azahar&algorithm=SHA1&digits=6&period=30"
+        );
+    }
+
+    #[test]
+    fn password_reset_link_points_at_the_account_page() {
+        assert_eq!(
+            password_reset_link("https://shop.example", "tok_123"),
+            "https://shop.example/account?reset=tok_123"
+        );
+        assert_eq!(
+            password_reset_link("https://shop.example/", "tok_123"),
+            "https://shop.example/account?reset=tok_123"
+        );
+        assert_eq!(
+            password_reset_link("http://localhost:5173", "abc"),
+            "http://localhost:5173/account?reset=abc"
         );
     }
 

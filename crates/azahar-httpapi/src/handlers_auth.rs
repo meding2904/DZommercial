@@ -10,7 +10,8 @@ use azahar_ids::new as new_id;
 use azahar_store::{StoreError, User};
 use chrono::Utc;
 use serde::Deserialize;
-use tower_sessions::Session;
+use time::OffsetDateTime;
+use tower_sessions::session::{Expiry, Session};
 
 use crate::dto::UserEnvelope;
 use crate::extract::JsonBody;
@@ -19,6 +20,9 @@ use crate::respond::{ApiProblem, json_response, problem, problem_fields};
 use crate::session_layer::{PENDING_2FA_KEY, login_with_ttl, logout as end_session, ttl_for_role};
 use crate::state::AppState;
 use crate::validate::{fields, rune_len, valid_email};
+
+/// How long a half-authenticated session may sit before the 2FA code expires.
+const PENDING_2FA_MINUTES: i64 = 10;
 
 /// `POST /api/auth/register` body.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -165,22 +169,29 @@ pub async fn login(
         return Err(bad_credentials());
     }
 
-    if state
-        .store
-        .two_factor_enabled(&user.id)
-        .await
-        .unwrap_or(false)
-    {
-        session.cycle_id().await.map_err(|_| internal_error())?;
-        session.clear().await;
-        session
-            .insert(PENDING_2FA_KEY, &user.id)
-            .await
-            .map_err(|_| internal_error())?;
-        return Ok(json_response(
-            200,
-            &serde_json::json!({ "two_factor_required": true }),
-        ));
+    match state.store.two_factor_enabled(&user.id).await {
+        Ok(false) => {}
+        Ok(true) => {
+            session.cycle_id().await.map_err(|_| internal_error())?;
+            session.clear().await;
+            session
+                .insert(PENDING_2FA_KEY, &user.id)
+                .await
+                .map_err(|_| internal_error())?;
+            // The pending factor is not a signed-in session: give it its own
+            // short absolute deadline instead of the layer default.
+            session.set_expiry(Some(Expiry::AtDateTime(
+                OffsetDateTime::now_utc() + time::Duration::minutes(PENDING_2FA_MINUTES),
+            )));
+            return Ok(json_response(
+                200,
+                &serde_json::json!({ "two_factor_required": true }),
+            ));
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor lookup failed");
+            return Err(internal_error());
+        }
     }
 
     login_with_ttl(

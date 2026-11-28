@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { apiFetch } from '#lib/api';
 	import ProductCard from '#lib/components/ProductCard.svelte';
@@ -57,9 +56,11 @@ import { categoryLabel } from '#lib/i18n';
 	let reviewBusy = $state(false);
 	let reviewNotice = $state('');
 	let reviewError = $state('');
+	let reviewGeneration = 0;
 
 	async function submitReview(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
+		const generation = reviewGeneration;
 		reviewBusy = true;
 		reviewNotice = '';
 		reviewError = '';
@@ -72,21 +73,36 @@ import { categoryLabel } from '#lib/i18n';
 					body: reviewBody.trim()
 				}
 			});
+			if (generation !== reviewGeneration) return;
 			reviewTitle = '';
 			reviewBody = '';
 			reviewNotice = 'Thanks. Your review is waiting for moderation.';
 		} catch (error) {
+			if (generation !== reviewGeneration) return;
 			reviewError = error instanceof Error ? error.message : 'The review could not be sent.';
 		} finally {
-			reviewBusy = false;
+			if (generation === reviewGeneration) reviewBusy = false;
 		}
 	}
 
-	onMount(() => {
+	$effect(() => {
+		const productId = product.id;
+		const generation = ++reviewGeneration;
+
+		reviews = [];
+		reviewSummary = { average_rating: 0, count: 0 };
+		reviewRating = '5';
+		reviewTitle = '';
+		reviewBody = '';
+		reviewBusy = false;
+		reviewNotice = '';
+		reviewError = '';
+
 		apiFetch<{ reviews: Review[]; average_rating: number; count: number }>(
-			`/plugins/storeops/products/${encodeURIComponent(product.id)}/reviews`
+			`/plugins/storeops/products/${encodeURIComponent(productId)}/reviews`
 		)
 			.then((data) => {
+				if (generation !== reviewGeneration) return;
 				reviews = data.reviews;
 				reviewSummary = { average_rating: data.average_rating, count: data.count };
 			})
@@ -207,59 +223,59 @@ import { categoryLabel } from '#lib/i18n';
 	</div>
 </div>
 
-{#if related.length > 0}
-	<section class="reviews" aria-labelledby="reviews-title">
-		<div class="reviews-head">
-			<h2 id="reviews-title">Reviews</h2>
-			{#if reviewSummary.count > 0}
-				<p class="reviews-score">
-					{reviewSummary.average_rating.toFixed(1)} / 5 · {reviewSummary.count} review{reviewSummary.count === 1 ? '' : 's'}
-				</p>
-			{/if}
-		</div>
-		{#if reviews.length === 0}
-			<p class="muted">No reviews yet.</p>
-		{:else}
-			<ul class="review-list">
-				{#each reviews as review (review.id)}
-					<li>
-						<div class="review-meta">
-							<strong>{review.author}</strong>
-							<span aria-label={`${review.rating} out of 5`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span>
-						</div>
-						{#if review.title}<h3>{review.title}</h3>{/if}
-						{#if review.body}<p>{review.body}</p>{/if}
-					</li>
-				{/each}
-			</ul>
+<section class="reviews" aria-labelledby="reviews-title">
+	<div class="reviews-head">
+		<h2 id="reviews-title">Reviews</h2>
+		{#if reviewSummary.count > 0}
+			<p class="reviews-score">
+				{reviewSummary.average_rating.toFixed(1)} / 5 · {reviewSummary.count} review{reviewSummary.count === 1 ? '' : 's'}
+			</p>
 		{/if}
-		<div class="review-form">
-			{#if auth.user}
-				<h3>Write a review</h3>
-				<form onsubmit={submitReview}>
-					<label>Rating
-						<select bind:value={reviewRating}>
-							<option value="5">5</option>
-							<option value="4">4</option>
-							<option value="3">3</option>
-							<option value="2">2</option>
-							<option value="1">1</option>
-						</select>
-					</label>
-					<label>Title<input type="text" maxlength="120" bind:value={reviewTitle} /></label>
-					<label>Review<textarea rows="4" maxlength="2000" bind:value={reviewBody}></textarea></label>
-					{#if reviewError}<p class="review-error">{reviewError}</p>{/if}
-					{#if reviewNotice}<p class="review-notice">{reviewNotice}</p>{/if}
-					<button class="btn btn-primary" type="submit" disabled={reviewBusy}>
-						{reviewBusy ? 'Sending…' : 'Submit review'}
-					</button>
-				</form>
-			{:else}
-				<p class="review-signin"><a href="/account">Sign in</a> to write a review.</p>
-			{/if}
-		</div>
-	</section>
+	</div>
+	{#if reviews.length === 0}
+		<p class="muted">No reviews yet.</p>
+	{:else}
+		<ul class="review-list">
+			{#each reviews as review (review.id)}
+				<li>
+					<div class="review-meta">
+						<strong>{review.author}</strong>
+						<span role="img" aria-label={`${review.rating} out of 5`}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span>
+					</div>
+					{#if review.title}<h3>{review.title}</h3>{/if}
+					{#if review.body}<p>{review.body}</p>{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	<div class="review-form">
+		{#if auth.user}
+			<h3>Write a review</h3>
+			<form onsubmit={submitReview}>
+				<label>Rating
+					<select bind:value={reviewRating}>
+						<option value="5">5</option>
+						<option value="4">4</option>
+						<option value="3">3</option>
+						<option value="2">2</option>
+						<option value="1">1</option>
+					</select>
+				</label>
+				<label>Title<input type="text" maxlength="120" bind:value={reviewTitle} /></label>
+				<label>Review<textarea rows="4" maxlength="2000" bind:value={reviewBody}></textarea></label>
+				{#if reviewError}<p class="review-error" role="alert">{reviewError}</p>{/if}
+				{#if reviewNotice}<p class="review-notice" role="status">{reviewNotice}</p>{/if}
+				<button class="btn btn-primary" type="submit" disabled={reviewBusy}>
+					{reviewBusy ? 'Sending…' : 'Submit review'}
+				</button>
+			</form>
+		{:else}
+			<p class="review-signin"><a href="/account">Sign in</a> to write a review.</p>
+		{/if}
+	</div>
+</section>
 
+{#if related.length > 0}
 	<section class="related" aria-labelledby="related-title">
 		<div class="wrap">
 			<div class="section-head">

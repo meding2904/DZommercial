@@ -38,6 +38,15 @@ const DISPATCH_LIMIT: i64 = 20;
 const OUTBOX_LIMIT: i64 = 100;
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ERROR_CHARS: usize = 500;
+const REDACTED: &str = "[redacted]";
+
+/// Payload keys that must never reach the outbox listing: a reset token or a
+/// magic link would let an admin impersonate the recipient.
+const SENSITIVE_PAYLOAD_KEYS: [&str; 2] = ["token", "link"];
+
+/// The worker and the admin dispatch route both drain the same outbox. One
+/// process-wide guard keeps them from picking up the same batch twice.
+static DISPATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -115,6 +124,7 @@ struct PendingMessage {
     recipient: String,
     payload: Value,
     attempts: i64,
+    locale: String,
     subject: String,
     body: String,
     provider_template: String,
@@ -329,6 +339,7 @@ async fn dispatch(
 }
 
 pub async fn dispatch_pending(store: &Store) -> Result<(i64, i64, Vec<Value>), ApiProblem> {
+    let _guard = DISPATCH_LOCK.lock().await;
     let conn = store.conn();
     let pending = pending_messages(conn).await.map_err(|_| internal_error())?;
     let client = reqwest::Client::builder()
@@ -346,16 +357,7 @@ pub async fn dispatch_pending(store: &Store) -> Result<(i64, i64, Vec<Value>), A
         let outcome = if body.trim().is_empty() {
             Err("No notification template is attached.".to_string())
         } else {
-            deliver(
-                &client,
-                &providers,
-                &message.channel,
-                &message.recipient,
-                &subject,
-                &body,
-                &message.provider_template,
-            )
-            .await
+            deliver(&client, &providers, &message, &subject, &body).await
         };
 
         let attempts = message.attempts + 1;
@@ -612,9 +614,33 @@ async fn query_outbox(
     };
     let mut items = Vec::new();
     while let Some(row) = rows.next().await? {
-        items.push(scan_outbox(&row)?);
+        let mut item = scan_outbox(&row)?;
+        redact_payload(&mut item.payload);
+        items.push(item);
     }
     Ok(items)
+}
+
+/// Replaces sensitive values at any depth so the admin listing never shows a
+/// reset token or magic link. Dispatch reads the stored payload directly.
+fn redact_payload(payload: &mut Value) {
+    match payload {
+        Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                if SENSITIVE_PAYLOAD_KEYS.contains(&key.as_str()) {
+                    *value = Value::String(REDACTED.to_string());
+                } else {
+                    redact_payload(value);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_payload(item);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn scan_outbox(row: &Row) -> Result<OutboxRow, StoreError> {
@@ -678,7 +704,7 @@ async fn pending_messages(conn: &Connection) -> Result<Vec<PendingMessage>, Stor
         .query(
             "SELECT o.id, o.channel, o.recipient, o.payload, o.attempts,
                     COALESCE(t.subject, ''), COALESCE(t.body, ''),
-                    COALESCE(t.provider_template, '')
+                    COALESCE(t.provider_template, ''), COALESCE(t.locale, 'en')
              FROM storeops_notification_outbox o
              LEFT JOIN storeops_notification_templates t ON t.id = o.template_id
              WHERE o.status = 'pending' AND o.scheduled_at <= ?
@@ -699,6 +725,7 @@ async fn pending_messages(conn: &Connection) -> Result<Vec<PendingMessage>, Stor
             subject: row.get(5)?,
             body: row.get(6)?,
             provider_template: row.get(7)?,
+            locale: row.get(8)?,
         });
     }
     Ok(pending)
@@ -732,7 +759,7 @@ async fn finish_message(
     Ok(())
 }
 
-const MAX_ATTEMPTS: i64 = 5;
+pub const MAX_ATTEMPTS: i64 = 5;
 
 /// Seconds before the next attempt: 1 minute, 5 minutes, 15 minutes, 1 hour.
 #[must_use]
@@ -745,7 +772,9 @@ pub fn backoff_seconds(attempts: i64) -> i64 {
     }
 }
 
-fn retry_at(attempts: i64) -> String {
+/// The RFC 3339 instant of the next attempt after the given attempt count.
+#[must_use]
+pub fn retry_at(attempts: i64) -> String {
     (Utc::now() + chrono::Duration::seconds(backoff_seconds(attempts)))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
@@ -753,18 +782,52 @@ fn retry_at(attempts: i64) -> String {
 async fn deliver(
     client: &reqwest::Client,
     providers: &Providers,
-    channel: &str,
-    recipient: &str,
+    message: &PendingMessage,
     subject: &str,
     body: &str,
-    provider_template: &str,
 ) -> Result<(), String> {
-    match channel {
-        "whatsapp" => send_whatsapp(client, providers, recipient, body, provider_template).await,
-        "email" => send_email(client, providers, recipient, subject, body).await,
-        "sms" => send_sms(client, providers, recipient, body).await,
+    match message.channel.as_str() {
+        "whatsapp" => {
+            send_whatsapp(
+                client,
+                providers,
+                &message.recipient,
+                body,
+                &message.provider_template,
+                &message.locale,
+            )
+            .await
+        }
+        "email" => send_email(client, providers, &message.recipient, subject, body).await,
+        "sms" => send_sms(client, providers, &message.recipient, body).await,
         other => Err(format!("Unknown notification channel: {other}")),
     }
+}
+
+/// The Cloud API body. A configured template is sent as a template message in
+/// the recipient's language; without one the rendered text is sent as-is.
+fn whatsapp_payload(recipient: &str, body: &str, template_name: &str, locale: &str) -> Value {
+    if template_name.is_empty() {
+        return json!({
+            "messaging_product": "whatsapp",
+            "to": recipient,
+            "type": "text",
+            "text": { "body": body },
+        });
+    }
+    json!({
+        "messaging_product": "whatsapp",
+        "to": recipient,
+        "type": "template",
+        "template": {
+            "name": template_name,
+            "language": { "code": normalize_locale(locale) },
+            "components": [{
+                "type": "body",
+                "parameters": [{ "type": "text", "text": body }]
+            }]
+        }
+    })
 }
 
 async fn send_whatsapp(
@@ -773,6 +836,7 @@ async fn send_whatsapp(
     recipient: &str,
     body: &str,
     provider_template: &str,
+    locale: &str,
 ) -> Result<(), String> {
     if providers.whatsapp_phone_id.is_empty() || providers.whatsapp_token.is_empty() {
         return Err("WhatsApp is not configured.".to_string());
@@ -782,28 +846,7 @@ async fn send_whatsapp(
     } else {
         provider_template.trim()
     };
-    let payload = if template_name.is_empty() {
-        json!({
-            "messaging_product": "whatsapp",
-            "to": recipient,
-            "type": "text",
-            "text": { "body": body },
-        })
-    } else {
-        json!({
-            "messaging_product": "whatsapp",
-            "to": recipient,
-            "type": "template",
-            "template": {
-                "name": template_name,
-                "language": { "code": "en" },
-                "components": [{
-                    "type": "body",
-                    "parameters": [{ "type": "text", "text": body }]
-                }]
-            }
-        })
-    };
+    let payload = whatsapp_payload(recipient, body, template_name, locale);
     let response = client
         .post(format!(
             "https://graph.facebook.com/v22.0/{}/messages",
@@ -947,6 +990,45 @@ mod tests {
         assert_eq!(render("no placeholders", &payload), "no placeholders");
         assert_eq!(render("broken {{name", &payload), "broken {{name");
         assert_eq!(render("{{name}}", &Value::Null), "{{name}}");
+    }
+
+    #[test]
+    fn outbox_listing_redacts_tokens_and_links() {
+        let mut payload = json!({
+            "name": "Amina",
+            "token": "reset-secret",
+            "link": "https://example.com/reset?token=reset-secret",
+            "nested": { "token": "inner-secret", "keep": "value" },
+            "items": [{ "link": "https://example.com/x" }],
+        });
+        redact_payload(&mut payload);
+        assert_eq!(
+            payload,
+            json!({
+                "name": "Amina",
+                "token": REDACTED,
+                "link": REDACTED,
+                "nested": { "token": REDACTED, "keep": "value" },
+                "items": [{ "link": REDACTED }],
+            })
+        );
+    }
+
+    #[test]
+    fn whatsapp_template_uses_the_row_locale() {
+        let payload = whatsapp_payload("213555000111", "Bonjour", "order_created", "fr");
+        assert_eq!(
+            payload["template"]["language"]["code"],
+            Value::String("fr".to_string())
+        );
+        assert_eq!(payload["type"], "template");
+
+        let payload = whatsapp_payload("213555000111", "Hello", "order_created", "");
+        assert_eq!(payload["template"]["language"]["code"], "en");
+
+        let payload = whatsapp_payload("213555000111", "Hello", "", "fr");
+        assert_eq!(payload["type"], "text");
+        assert_eq!(payload["text"]["body"], "Hello");
     }
 }
 

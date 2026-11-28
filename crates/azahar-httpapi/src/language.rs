@@ -34,6 +34,10 @@ pub fn resolve_language(headers: &HeaderMap, query: Option<&str>) -> Language {
     accept_language(headers).unwrap_or_default()
 }
 
+/// Sources the request language can come from: each one changes the response,
+/// so caches must key on all of them.
+const VARY_HEADERS: [&str; 3] = ["Accept-Language", "X-Azahar-Language", "Cookie"];
+
 /// Attaches the resolved language to the request extensions and reports it in
 /// the `Content-Language` response header.
 pub async fn attach_language(mut request: Request, next: Next) -> Response {
@@ -45,10 +49,38 @@ pub async fn attach_language(mut request: Request, next: Next) -> Response {
             .headers_mut()
             .insert(header::CONTENT_LANGUAGE, value);
     }
+    extend_vary(&mut response);
     response
-        .headers_mut()
-        .append(header::VARY, HeaderValue::from_static("Accept-Language"));
-    response
+}
+
+/// Adds every language source to `Vary`, keeping values an inner layer already
+/// listed and never repeating one.
+fn extend_vary(response: &mut Response) {
+    let mut values: Vec<String> = response
+        .headers()
+        .get_all(header::VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    if values.iter().any(|value| value == "*") {
+        return;
+    }
+    for needed in VARY_HEADERS {
+        if !values
+            .iter()
+            .any(|value| value.eq_ignore_ascii_case(needed))
+        {
+            values.push(needed.to_string());
+        }
+    }
+    let Ok(value) = HeaderValue::from_str(&values.join(", ")) else {
+        return;
+    };
+    response.headers_mut().remove(header::VARY);
+    response.headers_mut().append(header::VARY, value);
 }
 
 /// Extractor for a handler or plugin route.
@@ -209,5 +241,43 @@ mod tests {
             .await
             .expect("body");
         assert_eq!(&body[..], b"ar");
+    }
+
+    #[tokio::test]
+    async fn vary_lists_every_language_source_once() {
+        use axum::response::IntoResponse;
+
+        async fn vary_handler() -> Response {
+            let mut response = "ok".into_response();
+            response
+                .headers_mut()
+                .append(header::VARY, HeaderValue::from_static("Accept-Language"));
+            response
+        }
+
+        let app = Router::new()
+            .route("/", get(vary_handler))
+            .layer(axum::middleware::from_fn(attach_language));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let values: Vec<String> = response
+            .headers()
+            .get_all(header::VARY)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .map(|value| value.trim().to_ascii_lowercase())
+            .collect();
+        assert_eq!(
+            values,
+            vec!["accept-language", "x-azahar-language", "cookie"]
+        );
     }
 }

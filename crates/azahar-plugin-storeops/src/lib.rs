@@ -65,6 +65,10 @@ pub fn migrations() -> Vec<Migration> {
             version: "002_storeops_templates".to_string(),
             sql: include_str!("../migrations/002_storeops_templates.sql").to_string(),
         },
+        Migration {
+            version: "003_storeops_webhook_retry".to_string(),
+            sql: include_str!("../migrations/003_storeops_webhook_retry.sql").to_string(),
+        },
     ]
 }
 

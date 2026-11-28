@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ApiError, apiFetch } from '#lib/api';
 	import { auth } from '#lib/stores/auth.svelte';
@@ -13,6 +13,8 @@
 	let twoFactor = $state(false);
 	let error = $state('');
 	let brandName = $state('Azahar');
+	let emailInput = $state<HTMLInputElement | null>(null);
+	let codeInput = $state<HTMLInputElement | null>(null);
 
 	onMount(() => {
 		apiFetch<{ theme: { brand_name: string } }>('/storefront/theme')
@@ -43,6 +45,11 @@
 					error = 'This account does not have access.';
 				}
 			} catch (caught) {
+				if (caught instanceof ApiError && caught.status === 401) {
+					await startOver();
+					error = 'That code was not accepted. Sign in again.';
+					return;
+				}
 				if (caught instanceof ApiError) {
 					error = caught.fields.code ?? caught.message;
 				} else {
@@ -61,6 +68,8 @@
 			const user = await auth.login(email.trim(), password);
 			if (user === null) {
 				twoFactor = true;
+				await tick();
+				codeInput?.focus();
 				return;
 			}
 			if (user.role === 'admin' || user.role === 'employee') {
@@ -75,6 +84,15 @@
 				error = errorMessage(caught);
 			}
 		}
+	}
+
+	async function startOver(): Promise<void> {
+		twoFactor = false;
+		code = '';
+		error = '';
+		auth.pendingTwoFactor = false;
+		await tick();
+		emailInput?.focus();
 	}
 </script>
 
@@ -140,6 +158,7 @@
 							inputmode="numeric"
 							autocomplete="one-time-code"
 							maxlength="6"
+							bind:this={codeInput}
 							bind:value={code}
 							required
 							aria-describedby={error ? 'login-error' : 'login-code-hint'}
@@ -153,6 +172,7 @@
 							id="login-email"
 							type="email"
 							autocomplete="username"
+							bind:this={emailInput}
 							bind:value={email}
 							required
 							aria-describedby={error ? 'login-error' : undefined}
@@ -179,6 +199,17 @@
 				<button class="a-btn a-btn-primary a-btn-block" type="submit" disabled={auth.busy}>
 					{auth.busy ? 'Signing in…' : twoFactor ? 'Verify code' : 'Sign in'}
 				</button>
+
+				{#if twoFactor}
+					<button
+						class="a-btn a-btn-secondary a-btn-block"
+						type="button"
+						onclick={() => void startOver()}
+						disabled={auth.busy}
+					>
+						Sign in again
+					</button>
+				{/if}
 			</form>
 
 			{#if import.meta.env.DEV}

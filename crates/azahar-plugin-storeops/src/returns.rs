@@ -3,7 +3,9 @@
 //!
 //! A return is created with its lines in one write transaction. Stock only
 //! moves when a return reaches `restocked`, and only from `received`, so the
-//! ledger cannot be incremented twice by replaying the last transition.
+//! ledger cannot be incremented twice by replaying the last transition. Each
+//! line is checked against what is still returnable for that order item, and a
+//! refund pays the discounted line value rather than the list price.
 
 use std::collections::{HashMap, HashSet};
 
@@ -272,6 +274,64 @@ struct ReturnLine {
     quantity: i64,
 }
 
+impl ReturnLine {
+    fn total_cents(&self) -> i64 {
+        self.unit_price_cents.saturating_mul(self.quantity)
+    }
+}
+
+/// The net refund for the returned lines once the order-level discount is
+/// spread across them.
+///
+/// Each returned line carries `discount * line / subtotal` of the discount, so
+/// a partial return refunds the discounted price of what came back. The result
+/// is capped at the goods actually paid for (`subtotal - discount`), never at
+/// the shipping fee, and never goes negative.
+pub fn prorated_refund(lines: &[i64], subtotal_cents: i64, discount_cents: i64) -> i64 {
+    let subtotal = subtotal_cents.max(0);
+    if subtotal == 0 {
+        return 0;
+    }
+    let returned = lines
+        .iter()
+        .map(|line| (*line).max(0))
+        .fold(0_i64, i64::saturating_add)
+        .min(subtotal);
+    let discount = discount_cents.clamp(0, subtotal);
+    let share = discount.saturating_mul(returned) / subtotal;
+    returned.saturating_sub(share).clamp(0, subtotal - discount)
+}
+
+/// Ordered and already-returned quantities for one order item. Read under the
+/// caller's write lock so the two numbers cannot drift between them.
+///
+/// Cancelled and rejected returns release their quantities.
+async fn returnable_quantities(
+    conn: &Connection,
+    order_item_id: &str,
+) -> Result<(i64, i64), ApiProblem> {
+    let mut rows = conn
+        .query(
+            "SELECT oi.quantity,
+                    COALESCE((SELECT SUM(ri.quantity)
+                                FROM storeops_return_items ri
+                                JOIN storeops_returns r ON r.id = ri.return_id
+                               WHERE ri.order_item_id = oi.id
+                                 AND r.status NOT IN ('cancelled', 'rejected')), 0)
+               FROM order_items oi
+              WHERE oi.id = ?",
+            params![order_item_id],
+        )
+        .await
+        .map_err(|_| internal_error())?;
+    let Some(row) = rows.next().await.map_err(|_| internal_error())? else {
+        return Err(internal_error());
+    };
+    let ordered: i64 = row.get(0).map_err(|_| internal_error())?;
+    let already_returned: i64 = row.get(1).map_err(|_| internal_error())?;
+    Ok((ordered, already_returned))
+}
+
 /// `POST /api/plugins/storeops/admin/returns`.
 async fn create(
     State(state): State<AppState>,
@@ -363,10 +423,8 @@ async fn create(
     };
     let note = payload.note.trim().to_string();
     let refund_cents = if resolution == "refund" {
-        lines
-            .iter()
-            .map(|line| line.unit_price_cents.saturating_mul(line.quantity))
-            .fold(0_i64, i64::saturating_add)
+        let line_values: Vec<i64> = lines.iter().map(ReturnLine::total_cents).collect();
+        prorated_refund(&line_values, order.subtotal_cents, order.discount_cents)
     } else {
         0
     };
@@ -379,6 +437,26 @@ async fn create(
         .begin_write()
         .await
         .map_err(|_| internal_error())?;
+    // Read the ordered and already-returned quantities under the write lock so
+    // two concurrent requests cannot each return the last unit.
+    let mut over_returned = HashMap::new();
+    for (index, line) in lines.iter().enumerate() {
+        let (ordered_quantity, already_returned) =
+            returnable_quantities(tx.conn(), &line.order_item_id).await?;
+        if already_returned.saturating_add(line.quantity) > ordered_quantity {
+            let remaining = ordered_quantity.saturating_sub(already_returned).max(0);
+            let message = if remaining == 0 {
+                "This item has already been returned.".to_string()
+            } else {
+                format!("Only {remaining} of this item can still be returned.")
+            };
+            over_returned.insert(format!("items[{index}].quantity"), message);
+        }
+    }
+    if !over_returned.is_empty() {
+        let _ = tx.rollback().await;
+        return Err(fields_problem(over_returned));
+    }
     tx.conn()
         .execute(
             "INSERT INTO storeops_returns
@@ -566,6 +644,32 @@ async fn account_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_return_refunds_the_discounted_total() {
+        assert_eq!(prorated_refund(&[6000, 4000], 10_000, 1_500), 8_500);
+    }
+
+    #[test]
+    fn without_a_discount_each_line_refunds_its_value() {
+        assert_eq!(prorated_refund(&[2500], 10_000, 0), 2500);
+    }
+
+    #[test]
+    fn a_partial_return_refunds_only_its_share_of_the_discount() {
+        assert_eq!(prorated_refund(&[2500], 10_000, 1_000), 2250);
+    }
+
+    #[test]
+    fn a_zero_subtotal_refunds_nothing() {
+        assert_eq!(prorated_refund(&[1200], 0, 0), 0);
+        assert_eq!(prorated_refund(&[], 0, 500), 0);
+    }
+
+    #[test]
+    fn refunds_never_exceed_the_goods_paid_for() {
+        assert_eq!(prorated_refund(&[20_000], 10_000, 1_000), 9_000);
+    }
 
     #[test]
     fn the_requested_step_opens_three_ways() {

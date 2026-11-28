@@ -97,13 +97,15 @@ impl CouponRefusal {
     }
 }
 
-/// Applies one promotion to a cart subtotal.
+/// Applies one promotion to a cart subtotal and its delivery fee.
 ///
-/// `free_shipping` discounts no cart line here: the caller waives the delivery
-/// fee, so `discount_cents` stays 0. All other kinds clamp to the subtotal.
+/// `free_shipping` returns the delivery fee, so the caller can waive it in the
+/// same total the other kinds discount. Every kind clamps to subtotal plus
+/// shipping.
 pub fn discount_for(
     terms: &PromotionTerms,
     subtotal_cents: i64,
+    shipping_cents: i64,
     now: DateTime<Utc>,
 ) -> Result<i64, CouponRefusal> {
     if !terms.active {
@@ -129,12 +131,14 @@ pub fn discount_for(
     }
 
     let subtotal = subtotal_cents.max(0);
+    let shipping = shipping_cents.max(0);
     let discount = match terms.kind.as_str() {
         "percent" => subtotal.saturating_mul(terms.value.clamp(1, 90)) / 100,
         "fixed" => terms.value.clamp(0, subtotal),
+        "free_shipping" => shipping,
         _ => 0,
     };
-    Ok(discount.clamp(0, subtotal))
+    Ok(discount.clamp(0, subtotal.saturating_add(shipping)))
 }
 
 impl Promotion {
@@ -196,6 +200,8 @@ where
 pub struct CouponValidatePayload {
     pub code: String,
     pub subtotal_cents: i64,
+    #[serde(default)]
+    pub shipping_cents: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -732,7 +738,8 @@ async fn validate_coupon(
     };
 
     let subtotal = payload.subtotal_cents.max(0);
-    match discount_for(&promotion.terms(), subtotal, Utc::now()) {
+    let shipping = payload.shipping_cents.max(0);
+    match discount_for(&promotion.terms(), subtotal, shipping, Utc::now()) {
         Ok(discount_cents) => Ok(json_response(
             200,
             &CouponValidation {
@@ -790,21 +797,32 @@ mod tests {
     #[test]
     fn percent_discounts_round_down() {
         let now = at("2026-11-28T12:00:00Z");
-        assert_eq!(discount_for(&terms("percent", 10), 1999, now), Ok(199));
-        assert_eq!(discount_for(&terms("percent", 90), 100, now), Ok(90));
+        assert_eq!(discount_for(&terms("percent", 10), 1999, 0, now), Ok(199));
+        assert_eq!(discount_for(&terms("percent", 90), 100, 0, now), Ok(90));
     }
 
     #[test]
     fn fixed_discounts_cap_at_the_subtotal() {
         let now = at("2026-11-28T12:00:00Z");
-        assert_eq!(discount_for(&terms("fixed", 500), 1200, now), Ok(500));
-        assert_eq!(discount_for(&terms("fixed", 500), 300, now), Ok(300));
+        assert_eq!(discount_for(&terms("fixed", 500), 1200, 0, now), Ok(500));
+        assert_eq!(discount_for(&terms("fixed", 500), 300, 0, now), Ok(300));
     }
 
     #[test]
-    fn free_shipping_waives_no_cart_line() {
+    fn free_shipping_waives_the_delivery_fee() {
         let now = at("2026-11-28T12:00:00Z");
-        assert_eq!(discount_for(&terms("free_shipping", 0), 5000, now), Ok(0));
+        assert_eq!(
+            discount_for(&terms("free_shipping", 0), 5000, 600, now),
+            Ok(600)
+        );
+        assert_eq!(
+            discount_for(&terms("free_shipping", 0), 5000, 0, now),
+            Ok(0)
+        );
+        assert_eq!(
+            discount_for(&terms("free_shipping", 0), 5000, -100, now),
+            Ok(0)
+        );
     }
 
     #[test]
@@ -813,12 +831,12 @@ mod tests {
         let mut rule = terms("percent", 10);
         rule.min_subtotal_cents = 1000;
         assert_eq!(
-            discount_for(&rule, 999, now),
+            discount_for(&rule, 999, 0, now),
             Err(CouponRefusal::Minimum {
                 min_subtotal_cents: 1000
             })
         );
-        assert_eq!(discount_for(&rule, 1000, now), Ok(100));
+        assert_eq!(discount_for(&rule, 1000, 0, now), Ok(100));
     }
 
     #[test]
@@ -827,14 +845,14 @@ mod tests {
         let mut expired = terms("percent", 10);
         expired.ends_at = Some(at("2026-11-01T00:00:00Z"));
         assert_eq!(
-            discount_for(&expired, 1000, now),
+            discount_for(&expired, 1000, 0, now),
             Err(CouponRefusal::Expired)
         );
 
         let mut early = terms("percent", 10);
         early.starts_at = Some(at("2026-12-01T00:00:00Z"));
         assert_eq!(
-            discount_for(&early, 1000, now),
+            discount_for(&early, 1000, 0, now),
             Err(CouponRefusal::NotStarted)
         );
     }
@@ -846,14 +864,14 @@ mod tests {
         limited.usage_limit = 2;
         limited.used_count = 2;
         assert_eq!(
-            discount_for(&limited, 1000, now),
+            discount_for(&limited, 1000, 0, now),
             Err(CouponRefusal::UsageLimit)
         );
 
         let mut inactive = terms("fixed", 100);
         inactive.active = false;
         assert_eq!(
-            discount_for(&inactive, 1000, now),
+            discount_for(&inactive, 1000, 0, now),
             Err(CouponRefusal::Inactive)
         );
     }

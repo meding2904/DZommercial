@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use azahar_httpapi::respond::ApiProblem;
 use azahar_store::{Store, StoreError};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -85,7 +86,7 @@ pub async fn poll_order_events(store: &Store) -> Result<usize, StoreError> {
             "status": status,
         });
         if !phone.trim().is_empty() {
-            let _ = notifications::enqueue(
+            notifications::enqueue(
                 store,
                 "whatsapp",
                 phone.trim(),
@@ -93,10 +94,11 @@ pub async fn poll_order_events(store: &Store) -> Result<usize, StoreError> {
                 "en",
                 &payload,
             )
-            .await;
+            .await
+            .map_err(|error| order_event_error(&id, "enqueue whatsapp notification", error))?;
         }
         if !email.trim().is_empty() {
-            let _ = notifications::enqueue(
+            notifications::enqueue(
                 store,
                 "email",
                 email.trim(),
@@ -104,9 +106,12 @@ pub async fn poll_order_events(store: &Store) -> Result<usize, StoreError> {
                 "en",
                 &payload,
             )
-            .await;
+            .await
+            .map_err(|error| order_event_error(&id, "enqueue email notification", error))?;
         }
-        let _ = webhooks::emit(store, "order.created", &payload).await;
+        webhooks::emit(store, "order.created", &payload)
+            .await
+            .map_err(|error| order_event_error(&id, "emit order.created webhook", error))?;
         processed += 1;
         last_created = Some(created_at);
     }
@@ -115,6 +120,18 @@ pub async fn poll_order_events(store: &Store) -> Result<usize, StoreError> {
         write_state(store, ORDER_CURSOR, &created_at).await?;
     }
     Ok(processed)
+}
+
+/// A failed enqueue or emit fails the poll before the cursor moves, so the
+/// order is picked up again instead of being skipped.
+fn order_event_error(order_id: &str, step: &str, error: ApiProblem) -> StoreError {
+    warn!(
+        order_id,
+        step,
+        error = %error.message,
+        "storeops order event failed"
+    );
+    StoreError::Database(format!("{step} for order {order_id}: {}", error.message))
 }
 
 async fn read_state(store: &Store, key: &str) -> Result<Option<String>, StoreError> {

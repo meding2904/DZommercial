@@ -14,7 +14,8 @@ export const FIELD_ORDER = [
 	'address',
 	'notes',
 	'captcha',
-	'terms'
+	'terms',
+	'coupon'
 ] as const;
 
 export type FieldKey = (typeof FIELD_ORDER)[number];

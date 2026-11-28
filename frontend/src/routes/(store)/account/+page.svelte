@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
 	import { ApiError, apiFetch } from '#lib/api';
 	import StatusPill from '#lib/components/StatusPill.svelte';
 	import { formatDate, money } from '#lib/format';
@@ -22,6 +23,13 @@
 	let fieldErrors = $state<Record<string, string>>({});
 	let formError = $state('');
 	let errorBox = $state<HTMLDivElement | null>(null);
+	let accessNotice = $state('');
+
+	const resetToken = page.url.searchParams.get('reset') ?? '';
+	let resetVisible = $state(resetToken !== '');
+	let resetPassword = $state('');
+	let resetConfirmation = $state('');
+	let resetBusy = $state(false);
 
 	let sessionChecked = $state(false);
 	let orders = $state<OrderSummary[]>([]);
@@ -197,6 +205,60 @@
 		}
 	}
 
+	async function submitReset(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (resetBusy) return;
+
+		fieldErrors = {};
+		formError = '';
+
+		const next: Record<string, string> = {};
+		if (resetPassword.length < 10 || resetPassword.length > 200) {
+			next.password = 'Use between 10 and 200 characters.';
+		}
+		if (resetConfirmation !== resetPassword) {
+			next.confirmation = 'Enter the same password twice.';
+		}
+
+		fieldErrors = next;
+
+		if (Object.keys(next).length > 0) {
+			formError = 'Check the marked fields.';
+			await tick();
+			document
+				.getElementById(next.password ? 'reset-password' : 'reset-confirmation')
+				?.focus();
+			return;
+		}
+
+		resetBusy = true;
+		try {
+			await apiFetch<void>('/auth/password/reset', {
+				method: 'POST',
+				body: { token: resetToken, password: resetPassword }
+			});
+			resetPassword = '';
+			resetConfirmation = '';
+			fieldErrors = {};
+			formError = '';
+			signinPassword = '';
+			resetVisible = false;
+			setMode('signin');
+			accessNotice = 'Your password has been changed. Sign in with the new password.';
+			await tick();
+			document.getElementById('signin-email')?.focus();
+		} catch (err) {
+			if (err instanceof ApiError) {
+				fieldErrors = err.fields;
+				formError = err.message;
+			} else {
+				formError = err instanceof Error ? err.message : 'The password could not be changed.';
+			}
+		} finally {
+			resetBusy = false;
+		}
+	}
+
 	async function signOut(): Promise<void> {
 		try {
 			await auth.logout();
@@ -228,7 +290,7 @@
 <div class="wrap">
 	{#if !sessionChecked}
 		<p class="loading">Checking your session.</p>
-	{:else if user}
+	{:else if user && !resetVisible}
 		<div class="account-layout">
 			<section class="account-side" aria-labelledby="account-name">
 				<p class="meta">Signed in</p>
@@ -305,7 +367,13 @@
 	{:else}
 		<div class="account-layout">
 			<section class="auth-panel" aria-labelledby="access-title">
-				<h2 id="access-title">Access your orders</h2>
+				<h2 id="access-title">
+					{resetVisible ? 'Choose a new password' : 'Access your orders'}
+				</h2>
+
+				{#if accessNotice}
+					<p class="form-success" role="status">{accessNotice}</p>
+				{/if}
 
 				{#if formError}
 					<div class="form-error" role="alert" tabindex="-1" bind:this={errorBox}>
@@ -313,164 +381,219 @@
 					</div>
 				{/if}
 
-				<div class="auth-switch" role="tablist" aria-label="Account access">
-					<button
-						id="signin-tab"
-						type="button"
-						role="tab"
-						aria-selected={mode === 'signin'}
-						aria-controls="signin-panel"
-						tabindex={mode === 'signin' ? 0 : -1}
-						onclick={() => setMode('signin')}
-						onkeydown={(event) => void onTabKey(event, 'signin')}
-					>
-						Sign in
-					</button>
-					<button
-						id="register-tab"
-						type="button"
-						role="tab"
-						aria-selected={mode === 'register'}
-						aria-controls="register-panel"
-						tabindex={mode === 'register' ? 0 : -1}
-						onclick={() => setMode('register')}
-						onkeydown={(event) => void onTabKey(event, 'register')}
-					>
-						Create account
-					</button>
-				</div>
-
-				<div
-					id="signin-panel"
-					role="tabpanel"
-					aria-labelledby="signin-tab"
-					hidden={mode !== 'signin'}
-				>
+				{#if resetVisible}
 					<form
 						class="auth-form"
-						onsubmit={(event) => void submit(event, 'signin')}
+						onsubmit={(event) => void submitReset(event)}
 						novalidate
 					>
-						<div class="field">
-							<label for="signin-email">Email</label>
-							<input
-								id="signin-email"
-								name="email"
-								type="email"
-								inputmode="email"
-								autocomplete="email"
-								required
-								bind:value={signinEmail}
-								aria-invalid={fieldErrors.email ? 'true' : undefined}
-								aria-describedby={fieldErrors.email ? 'signin-email-error' : undefined}
-							/>
-							{#if fieldErrors.email}
-								<p class="field-error" id="signin-email-error">{fieldErrors.email}</p>
-							{/if}
-						</div>
+						<p class="muted">Set a new password for your account. This link works once.</p>
 
 						<div class="field">
-							<label for="signin-password">Password</label>
+							<label for="reset-password">New password</label>
 							<input
-								id="signin-password"
-								name="password"
-								type="password"
-								autocomplete="current-password"
-								required
-								bind:value={signinPassword}
-								aria-invalid={fieldErrors.password ? 'true' : undefined}
-								aria-describedby={fieldErrors.password ? 'signin-password-error' : undefined}
-							/>
-							{#if fieldErrors.password}
-								<p class="field-error" id="signin-password-error">{fieldErrors.password}</p>
-							{/if}
-						</div>
-
-						<button
-							class="btn btn-primary btn-block"
-							type="submit"
-							disabled={auth.busy}
-						>
-							{auth.busy ? 'Signing in...' : 'Sign in'}
-						</button>
-					</form>
-				</div>
-
-				<div
-					id="register-panel"
-					role="tabpanel"
-					aria-labelledby="register-tab"
-					hidden={mode !== 'register'}
-				>
-					<form
-						class="auth-form"
-						onsubmit={(event) => void submit(event, 'register')}
-						novalidate
-					>
-						<div class="field">
-							<label for="register-name">Name</label>
-							<input
-								id="register-name"
-								name="name"
-								type="text"
-								autocomplete="name"
-								required
-								bind:value={registerName}
-								aria-invalid={fieldErrors.name ? 'true' : undefined}
-								aria-describedby={fieldErrors.name ? 'register-name-error' : undefined}
-							/>
-							{#if fieldErrors.name}
-								<p class="field-error" id="register-name-error">{fieldErrors.name}</p>
-							{/if}
-						</div>
-
-						<div class="field">
-							<label for="register-email">Email</label>
-							<input
-								id="register-email"
-								name="email"
-								type="email"
-								inputmode="email"
-								autocomplete="email"
-								required
-								bind:value={registerEmail}
-								aria-invalid={fieldErrors.email ? 'true' : undefined}
-								aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
-							/>
-							{#if fieldErrors.email}
-								<p class="field-error" id="register-email-error">{fieldErrors.email}</p>
-							{/if}
-						</div>
-
-						<div class="field">
-							<label for="register-password">Password</label>
-							<input
-								id="register-password"
+								id="reset-password"
 								name="password"
 								type="password"
 								autocomplete="new-password"
 								required
-								bind:value={registerPassword}
+								bind:value={resetPassword}
 								aria-invalid={fieldErrors.password ? 'true' : undefined}
 								aria-describedby={fieldErrors.password
-									? 'register-password-hint register-password-error'
-									: 'register-password-hint'}
+									? 'reset-password-hint reset-password-error'
+									: 'reset-password-hint'}
 							/>
 							{#if fieldErrors.password}
-								<p class="field-error" id="register-password-error">{fieldErrors.password}</p>
+								<p class="field-error" id="reset-password-error">{fieldErrors.password}</p>
 							{/if}
-							<p class="meta" id="register-password-hint">At least 10 characters.</p>
+							<p class="meta" id="reset-password-hint">Between 10 and 200 characters.</p>
 						</div>
 
-						<button
-							class="btn btn-primary btn-block"
-							type="submit"
-							disabled={auth.busy}
-						>
-							{auth.busy ? 'Creating the account...' : 'Create account'}
+						<div class="field">
+							<label for="reset-confirmation">Confirm new password</label>
+							<input
+								id="reset-confirmation"
+								name="password-confirmation"
+								type="password"
+								autocomplete="new-password"
+								required
+								bind:value={resetConfirmation}
+								aria-invalid={fieldErrors.confirmation ? 'true' : undefined}
+								aria-describedby={fieldErrors.confirmation
+									? 'reset-confirmation-error'
+									: undefined}
+							/>
+							{#if fieldErrors.confirmation}
+								<p class="field-error" id="reset-confirmation-error">
+									{fieldErrors.confirmation}
+								</p>
+							{/if}
+						</div>
+
+						<button class="btn btn-primary btn-block" type="submit" disabled={resetBusy}>
+							{resetBusy ? 'Saving...' : 'Save new password'}
 						</button>
 					</form>
-				</div>
+				{:else}
+					<div class="auth-switch" role="tablist" aria-label="Account access">
+						<button
+							id="signin-tab"
+							type="button"
+							role="tab"
+							aria-selected={mode === 'signin'}
+							aria-controls="signin-panel"
+							tabindex={mode === 'signin' ? 0 : -1}
+							onclick={() => setMode('signin')}
+							onkeydown={(event) => void onTabKey(event, 'signin')}
+						>
+							Sign in
+						</button>
+						<button
+							id="register-tab"
+							type="button"
+							role="tab"
+							aria-selected={mode === 'register'}
+							aria-controls="register-panel"
+							tabindex={mode === 'register' ? 0 : -1}
+							onclick={() => setMode('register')}
+							onkeydown={(event) => void onTabKey(event, 'register')}
+						>
+							Create account
+						</button>
+					</div>
+
+					<div
+						id="signin-panel"
+						role="tabpanel"
+						aria-labelledby="signin-tab"
+						hidden={mode !== 'signin'}
+					>
+						<form
+							class="auth-form"
+							onsubmit={(event) => void submit(event, 'signin')}
+							novalidate
+						>
+							<div class="field">
+								<label for="signin-email">Email</label>
+								<input
+									id="signin-email"
+									name="email"
+									type="email"
+									inputmode="email"
+									autocomplete="email"
+									required
+									bind:value={signinEmail}
+									aria-invalid={fieldErrors.email ? 'true' : undefined}
+									aria-describedby={fieldErrors.email ? 'signin-email-error' : undefined}
+								/>
+								{#if fieldErrors.email}
+									<p class="field-error" id="signin-email-error">{fieldErrors.email}</p>
+								{/if}
+							</div>
+
+							<div class="field">
+								<label for="signin-password">Password</label>
+								<input
+									id="signin-password"
+									name="password"
+									type="password"
+									autocomplete="current-password"
+									required
+									bind:value={signinPassword}
+									aria-invalid={fieldErrors.password ? 'true' : undefined}
+									aria-describedby={fieldErrors.password ? 'signin-password-error' : undefined}
+								/>
+								{#if fieldErrors.password}
+									<p class="field-error" id="signin-password-error">{fieldErrors.password}</p>
+								{/if}
+							</div>
+
+							<button
+								class="btn btn-primary btn-block"
+								type="submit"
+								disabled={auth.busy}
+							>
+								{auth.busy ? 'Signing in...' : 'Sign in'}
+							</button>
+						</form>
+					</div>
+
+					<div
+						id="register-panel"
+						role="tabpanel"
+						aria-labelledby="register-tab"
+						hidden={mode !== 'register'}
+					>
+						<form
+							class="auth-form"
+							onsubmit={(event) => void submit(event, 'register')}
+							novalidate
+						>
+							<div class="field">
+								<label for="register-name">Name</label>
+								<input
+									id="register-name"
+									name="name"
+									type="text"
+									autocomplete="name"
+									required
+									bind:value={registerName}
+									aria-invalid={fieldErrors.name ? 'true' : undefined}
+									aria-describedby={fieldErrors.name ? 'register-name-error' : undefined}
+								/>
+								{#if fieldErrors.name}
+									<p class="field-error" id="register-name-error">{fieldErrors.name}</p>
+								{/if}
+							</div>
+
+							<div class="field">
+								<label for="register-email">Email</label>
+								<input
+									id="register-email"
+									name="email"
+									type="email"
+									inputmode="email"
+									autocomplete="email"
+									required
+									bind:value={registerEmail}
+									aria-invalid={fieldErrors.email ? 'true' : undefined}
+									aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
+								/>
+								{#if fieldErrors.email}
+									<p class="field-error" id="register-email-error">{fieldErrors.email}</p>
+								{/if}
+							</div>
+
+							<div class="field">
+								<label for="register-password">Password</label>
+								<input
+									id="register-password"
+									name="password"
+									type="password"
+									autocomplete="new-password"
+									required
+									bind:value={registerPassword}
+									aria-invalid={fieldErrors.password ? 'true' : undefined}
+									aria-describedby={fieldErrors.password
+										? 'register-password-hint register-password-error'
+										: 'register-password-hint'}
+								/>
+								{#if fieldErrors.password}
+									<p class="field-error" id="register-password-error">{fieldErrors.password}</p>
+								{/if}
+								<p class="meta" id="register-password-hint">At least 10 characters.</p>
+							</div>
+
+							<button
+								class="btn btn-primary btn-block"
+								type="submit"
+								disabled={auth.busy}
+							>
+								{auth.busy ? 'Creating the account...' : 'Create account'}
+							</button>
+						</form>
+					</div>
+				{/if}
 			</section>
 
 			<aside class="account-side" aria-labelledby="guest-title">

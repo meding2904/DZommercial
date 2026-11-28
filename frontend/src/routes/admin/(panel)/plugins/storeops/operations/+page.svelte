@@ -9,8 +9,9 @@
 		phone: string;
 		total_cents: number;
 		status: string;
+		risk_score: number;
+		risk_flags: string[];
 		created_at: string;
-		confirmation?: { status: string; risk_score: number };
 	};
 
 	type ReturnRow = {
@@ -106,10 +107,6 @@
 		}
 	}
 
-	function codStatus(row: CodRow): string {
-		return row.confirmation?.status ?? 'pending';
-	}
-
 	onMount(() => {
 		void load();
 	});
@@ -149,8 +146,13 @@
 									<td class="a-order-number">{row.number}</td>
 									<td>{row.name}<span class="a-cell-label">{row.phone}</span></td>
 									<td class="a-num">{row.total_cents / 100} DZD</td>
-									<td class="a-num">{row.confirmation?.risk_score ?? 0}</td>
-									<td>{codStatus(row)}</td>
+									<td class="a-num">
+										{row.risk_score}
+										{#if row.risk_flags.length > 0}
+											<span class="a-cell-label">{row.risk_flags.join(', ')}</span>
+										{/if}
+									</td>
+									<td>{row.status}</td>
 									<td>
 										<div class="row-actions">
 											<button class="a-btn a-btn-table a-btn-primary" type="button" disabled={busy !== ''} onclick={() => act('cod', `/plugins/storeops/admin/cod/orders/${row.id}`, { status: 'confirmed', note: '' })}>Confirm</button>
@@ -186,8 +188,16 @@
 									<td>{row.status}</td>
 									<td>
 										<div class="row-actions">
-											<button class="a-btn a-btn-table" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'received', note: '' })}>Received</button>
-											<button class="a-btn a-btn-table a-btn-primary" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'restocked', note: '' })}>Restock</button>
+											{#if row.status === 'requested'}
+												<button class="a-btn a-btn-table a-btn-primary" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'approved', note: '' })}>Approve</button>
+												<button class="a-btn a-btn-table a-btn-danger" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'rejected', note: '' })}>Reject</button>
+											{:else if row.status === 'approved'}
+												<button class="a-btn a-btn-table" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'in_transit', note: '' })}>In transit</button>
+											{:else if row.status === 'in_transit'}
+												<button class="a-btn a-btn-table" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'received', note: '' })}>Received</button>
+											{:else if row.status === 'received'}
+												<button class="a-btn a-btn-table a-btn-primary" type="button" disabled={busy !== ''} onclick={() => act('return', `/plugins/storeops/admin/returns/${row.id}`, { status: 'restocked', note: '' })}>Restock</button>
+											{/if}
 										</div>
 									</td>
 								</tr>

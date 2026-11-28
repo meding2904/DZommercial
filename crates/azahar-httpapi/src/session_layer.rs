@@ -32,6 +32,9 @@ pub const SESSION_COOKIE_NAME: &str = "azahar_session";
 /// Key under which the authenticated user's id is stored in the session.
 pub const USER_ID_KEY: &str = "user_id";
 
+/// Key holding the user id while the admin second factor is pending.
+pub const PENDING_2FA_KEY: &str = "pending_2fa_user";
+
 /// Key holding the login instant as Unix seconds.
 pub const LOGIN_AT_KEY: &str = "login_at";
 

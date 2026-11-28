@@ -22,7 +22,8 @@ const ORDER_COLUMNS: &str = "o.id, o.number, o.user_id, o.name, o.email, o.phone
     o.total_cents, o.currency, o.status, o.token_hash, o.created_at, o.updated_at,
     o.wilaya_code, o.wilaya_name, o.commune_name, o.delivery_type,
     o.stop_desk_id, o.stop_desk_name, o.courier_key, o.tracking_number,
-    o.courier_status, o.courier_events, o.courier_synced_at";
+    o.courier_status, o.courier_events, o.courier_synced_at,
+    o.discount_cents, o.coupon_code";
 
 const ORDER_ITEM_COLUMNS: &str = "id, order_id, product_id, slug, name, image, unit_price_cents,
     quantity, line_total_cents, options, options_label, plugin_id";
@@ -84,8 +85,8 @@ impl Store {
              notes, subtotal_cents, shipping_cents, total_cents, currency, status,
              token_hash, created_at, updated_at, wilaya_code, wilaya_name, commune_name,
              delivery_type, stop_desk_id, stop_desk_name, courier_key, tracking_number,
-             courier_status, courier_events, courier_synced_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             courier_status, courier_events, courier_synced_at, discount_cents, coupon_code)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             libsql::params![
                 order.id.clone(),
                 order.number.clone(),
@@ -115,6 +116,8 @@ impl Store {
                 order.courier_status.clone(),
                 encode_courier_events(&order.courier_events),
                 format_optional_time(order.courier_synced_at.as_ref()),
+                order.discount_cents,
+                order.coupon_code.clone(),
             ],
         )
         .await
@@ -473,6 +476,8 @@ fn scan_order(row: &Row) -> Result<Order, StoreError> {
         courier_status: row.get(25)?,
         courier_events: decode_courier_events(&courier_events),
         courier_synced_at: parse_time(&courier_synced_at),
+        discount_cents: row.get(28)?,
+        coupon_code: row.get(29)?,
     })
 }
 

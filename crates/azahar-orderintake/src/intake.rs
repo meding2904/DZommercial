@@ -39,6 +39,8 @@ pub struct Request {
     pub token_hash: String,
     /// The account or employee behind the order.
     pub actor_user_id: String,
+    /// Optional promotion code applied at checkout.
+    pub coupon_code: String,
 }
 
 /// The person on the order.
@@ -342,13 +344,46 @@ impl Intake {
             }
         }
 
+        let shipping = request.channel.shipping_cents(subtotal);
+        let coupon = if request.coupon_code.trim().is_empty() {
+            None
+        } else {
+            match self
+                .store
+                .coupon_discount(conn, &request.coupon_code, subtotal, shipping, now)
+                .await
+            {
+                Ok(coupon) => Some(coupon),
+                Err(StoreError::Coupon(message)) => {
+                    return Err(refuse_fields(
+                        422,
+                        "validation_error",
+                        "Check the marked fields.",
+                        HashMap::from([("coupon".to_string(), message)]),
+                    )
+                    .into());
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
         order.subtotal_cents = subtotal;
-        order.shipping_cents = request.channel.shipping_cents(subtotal);
-        order.total_cents = subtotal.wrapping_add(order.shipping_cents);
+        order.shipping_cents = shipping;
+        order.discount_cents = coupon.as_ref().map_or(0, |coupon| coupon.discount_cents);
+        order.coupon_code = coupon
+            .as_ref()
+            .map_or_else(String::new, |coupon| coupon.code.clone());
+        order.total_cents = subtotal
+            .wrapping_add(shipping)
+            .saturating_sub(order.discount_cents);
 
         let number = self.store.next_order_number(conn, now.year()).await?;
         order.number = number;
         self.store.create_order(conn, order, &items).await?;
+        if let Some(coupon) = &coupon {
+            self.store
+                .redeem_coupon(conn, coupon, &order.id, order.user_id.as_deref(), now)
+                .await?;
+        }
 
         // Go walks the request lines again, so a caller that skipped BuildLines
         // and sent the same product twice decrements once per line, not once

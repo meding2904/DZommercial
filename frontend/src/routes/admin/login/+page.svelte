@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { ApiError, apiFetch } from '#lib/api';
 	import { auth } from '#lib/stores/auth.svelte';
@@ -9,8 +9,12 @@
 
 	let email = $state('');
 	let password = $state('');
+	let code = $state('');
+	let twoFactor = $state(false);
 	let error = $state('');
 	let brandName = $state('Azahar');
+	let emailInput = $state<HTMLInputElement | null>(null);
+	let codeInput = $state<HTMLInputElement | null>(null);
 
 	onMount(() => {
 		apiFetch<{ theme: { brand_name: string } }>('/storefront/theme')
@@ -28,6 +32,33 @@
 		event.preventDefault();
 		error = '';
 
+		if (twoFactor) {
+			if (!/^\d{6}$/.test(code.trim())) {
+				error = 'Enter the six-digit code.';
+				return;
+			}
+			try {
+				const user = await auth.verifyTwoFactor(code.trim());
+				if (user.role === 'admin' || user.role === 'employee') {
+					await goto('/admin');
+				} else {
+					error = 'This account does not have access.';
+				}
+			} catch (caught) {
+				if (caught instanceof ApiError && caught.status === 401) {
+					await startOver();
+					error = 'That code was not accepted. Sign in again.';
+					return;
+				}
+				if (caught instanceof ApiError) {
+					error = caught.fields.code ?? caught.message;
+				} else {
+					error = errorMessage(caught);
+				}
+			}
+			return;
+		}
+
 		if (!email.trim() || !password) {
 			error = 'Enter your email and password.';
 			return;
@@ -35,6 +66,12 @@
 
 		try {
 			const user = await auth.login(email.trim(), password);
+			if (user === null) {
+				twoFactor = true;
+				await tick();
+				codeInput?.focus();
+				return;
+			}
 			if (user.role === 'admin' || user.role === 'employee') {
 				await goto('/admin');
 			} else {
@@ -47,6 +84,15 @@
 				error = errorMessage(caught);
 			}
 		}
+	}
+
+	async function startOver(): Promise<void> {
+		twoFactor = false;
+		code = '';
+		error = '';
+		auth.pendingTwoFactor = false;
+		await tick();
+		emailInput?.focus();
 	}
 </script>
 
@@ -103,37 +149,67 @@
 			</header>
 
 			<form class="login-form" onsubmit={signIn} novalidate>
-				<div class="a-field">
-					<label for="login-email">Email</label>
-					<input
-						id="login-email"
-						type="email"
-						autocomplete="username"
-						bind:value={email}
-						required
-						aria-describedby={error ? 'login-error' : undefined}
-					/>
-				</div>
+				{#if twoFactor}
+					<div class="a-field">
+						<label for="login-code">Authenticator code</label>
+						<input
+							id="login-code"
+							type="text"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							maxlength="6"
+							bind:this={codeInput}
+							bind:value={code}
+							required
+							aria-describedby={error ? 'login-error' : 'login-code-hint'}
+						/>
+						<p class="a-field-hint" id="login-code-hint">Open your authenticator app and enter the six-digit code.</p>
+					</div>
+				{:else}
+					<div class="a-field">
+						<label for="login-email">Email</label>
+						<input
+							id="login-email"
+							type="email"
+							autocomplete="username"
+							bind:this={emailInput}
+							bind:value={email}
+							required
+							aria-describedby={error ? 'login-error' : undefined}
+						/>
+					</div>
 
-				<div class="a-field">
-					<label for="login-password">Password</label>
-					<input
-						id="login-password"
-						type="password"
-						autocomplete="current-password"
-						bind:value={password}
-						required
-						aria-describedby={error ? 'login-error' : undefined}
-					/>
-				</div>
+					<div class="a-field">
+						<label for="login-password">Password</label>
+						<input
+							id="login-password"
+							type="password"
+							autocomplete="current-password"
+							bind:value={password}
+							required
+							aria-describedby={error ? 'login-error' : undefined}
+						/>
+					</div>
+				{/if}
 
 				{#if error}
 					<p class="a-form-error" id="login-error" role="alert">{error}</p>
 				{/if}
 
 				<button class="a-btn a-btn-primary a-btn-block" type="submit" disabled={auth.busy}>
-					{auth.busy ? 'Signing in…' : 'Sign in'}
+					{auth.busy ? 'Signing in…' : twoFactor ? 'Verify code' : 'Sign in'}
 				</button>
+
+				{#if twoFactor}
+					<button
+						class="a-btn a-btn-secondary a-btn-block"
+						type="button"
+						onclick={() => void startOver()}
+						disabled={auth.busy}
+					>
+						Sign in again
+					</button>
+				{/if}
 			</form>
 
 			{#if import.meta.env.DEV}

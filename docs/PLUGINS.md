@@ -192,6 +192,28 @@ func (p *Plugin) handleCreate(c *plugins.Context) {
 `Problem` uses the same error envelope as the core. `DecodeBody` enforces JSON, unknown
 field rejection and one object per request.
 
+### Request language
+
+The host resolves the request language once and exposes it to every plugin. The order is
+`X-Azahar-Language`, `?lang=`, the `azahar_locale` cookie, then `Accept-Language`. Values
+are `en`, `fr` and `ar`, and the response carries `Content-Language`.
+
+Rust plugin routes take the extractor directly:
+
+```rust
+async fn handle(
+    State(state): State<AppState>,
+    current: azahar_httpapi::CurrentLanguage,
+) -> Response {
+    let language = current.0; // azahar_plugins::Language
+    let label = language.pick("Size", "Taille", "المقاس");
+    // ...
+}
+```
+
+The SDK `Context.language` carries the same value for plugins that receive a context.
+`Language::code()` returns `en`, `fr` or `ar`; `Language::is_rtl()` is true for Arabic.
+
 ### Migrations
 
 `Migrations()` returns SQL owned by the plugin. The core records each file in

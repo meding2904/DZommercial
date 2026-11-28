@@ -1,0 +1,37 @@
+[package]
+name = "azahar-plugin-storeops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+azahar-auth.workspace = true
+azahar-courier.workspace = true
+azahar-httpapi.workspace = true
+azahar-ids.workspace = true
+azahar-orderstatus.workspace = true
+azahar-plugins.workspace = true
+azahar-secrets.workspace = true
+azahar-store.workspace = true
+base32 = "0.5"
+chrono.workspace = true
+hmac = "0.12"
+libsql.workspace = true
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.10"
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["rt"] }
+tower-sessions.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+azahar-config.workspace = true
+azahar-db.workspace = true
+azahar-storefront.workspace = true
+tower = { workspace = true, features = ["util"] }

@@ -67,6 +67,7 @@ fn context_helpers_match_go() {
             plugin_id: "test".into(),
             user_id: String::new(),
             user_role: role.to_string(),
+            language: azahar_plugins::Language::English,
         };
         assert_eq!(expected["ok"].as_bool(), Some(context.is_admin()), "{role}");
     }

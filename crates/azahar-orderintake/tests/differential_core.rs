@@ -228,6 +228,7 @@ impl World {
                 status: spec.status.clone(),
                 token_hash: token,
                 actor_user_id: spec.actor_user_id.clone(),
+                coupon_code: String::new(),
             }
         } else {
             Request {
@@ -252,6 +253,7 @@ impl World {
                 status: spec.status.clone(),
                 token_hash: token,
                 actor_user_id: spec.actor_user_id.clone(),
+                coupon_code: String::new(),
             }
         }
     }

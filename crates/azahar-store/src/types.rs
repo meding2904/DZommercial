@@ -139,6 +139,8 @@ pub struct Order {
     pub courier_status: String,
     pub courier_events: Vec<CourierEvent>,
     pub courier_synced_at: Timestamp,
+    pub discount_cents: i64,
+    pub coupon_code: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

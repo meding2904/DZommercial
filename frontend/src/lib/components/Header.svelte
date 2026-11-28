@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import LanguageSwitcher from '#lib/components/LanguageSwitcher.svelte';
+	import { t } from '#lib/i18n';
 	import { auth } from '#lib/stores/auth.svelte';
 	import { cart } from '#lib/stores/cart.svelte';
 	import { storeTheme } from '#lib/stores/storeTheme.svelte';
@@ -17,10 +19,16 @@
 		{ href: '/shop', label: theme.shop_title },
 		{ href: '/about', label: theme.house_label },
 		...pages.map((page) => ({ href: page.path, label: page.label })),
-		{ href: '/contact', label: 'Contact' }
+		{ href: '/contact', label: t('nav.contact') }
 	]);
 
-	const bagLabel = $derived(`Bag, ${cart.count} ${cart.count === 1 ? 'item' : 'items'}`);
+	const bagLabel = $derived(
+		t(cart.count === 1 ? 'cart.bagOne' : 'cart.bagOther', { count: cart.count })
+	);
+
+	const themeLabel = $derived(
+		storeTheme.current === 'dark' ? t('header.themeToLight') : t('header.themeToDark')
+	);
 
 	function isCurrent(href: string): boolean {
 		return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
@@ -41,11 +49,11 @@
 
 <header class="site-header">
 	<div class="wrap header-inner">
-		<a class="wordmark" href="/" aria-label={`${theme.brand_name} home`}
+		<a class="wordmark" href="/" aria-label={t('header.home', { brand: theme.brand_name })}
 			>{theme.brand_name}<span>.</span></a
 		>
 
-		<nav class="site-nav" aria-label="Main">
+		<nav class="site-nav" aria-label={t('nav.main')}>
 			{#each links as link}
 				<a
 					href={link.href}
@@ -61,10 +69,8 @@
 				class="theme-toggle"
 				type="button"
 				onclick={(event) => storeTheme.toggle(event.currentTarget)}
-				aria-label={storeTheme.current === 'dark'
-					? 'Switch to light mode'
-					: 'Switch to dark mode'}
-				title={storeTheme.current === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+				aria-label={themeLabel}
+				title={themeLabel}
 				disabled={storeTheme.busy}
 			>
 				<svg
@@ -95,9 +101,10 @@
 					/>
 				</svg>
 			</button>
-			<a class="text-link" href="/account">{auth.user ? auth.user.name.split(' ')[0] : 'Account'}</a>
+			<LanguageSwitcher class="header-lang" />
+			<a class="text-link" href="/account">{auth.user ? auth.user.name.split(' ')[0] : t('account.account')}</a>
 			<a class="bag-link" href="/cart" aria-label={bagLabel}>
-				<span>Bag</span>
+				<span>{t('cart.bag')}</span>
 				{#key cart.count}
 					<span class="bag-count" data-pop="true" aria-hidden="true">{cart.count}</span>
 				{/key}
@@ -110,7 +117,7 @@
 				aria-expanded={menuOpen}
 				aria-controls="site-menu"
 			>
-				Menu
+				{t('header.menu')}
 			</button>
 		</div>
 	</div>
@@ -119,7 +126,7 @@
 <dialog
 	id="site-menu"
 	class="menu-dialog"
-	aria-label="Menu"
+	aria-label={t('header.menu')}
 	bind:this={menu}
 	onclose={() => {
 		menuOpen = false;
@@ -128,12 +135,12 @@
 >
 	<div class="menu-panel">
 		<div class="menu-top">
-			<a class="wordmark" href="/" onclick={closeMenu} aria-label={`${theme.brand_name} home`}
+			<a class="wordmark" href="/" onclick={closeMenu} aria-label={t('header.home', { brand: theme.brand_name })}
 				>{theme.brand_name}<span>.</span></a
 			>
-			<button class="menu-close" type="button" onclick={closeMenu}>Close</button>
+			<button class="menu-close" type="button" onclick={closeMenu}>{t('header.close')}</button>
 		</div>
-		<nav class="menu-links" aria-label="Mobile">
+		<nav class="menu-links" aria-label={t('nav.mobile')}>
 			{#each links as link}
 				<a
 					href={link.href}
@@ -145,8 +152,11 @@
 			{/each}
 		</nav>
 		<div class="menu-foot">
-			<a href="/account" onclick={closeMenu}>{auth.user ? 'Your account' : 'Sign in'}</a>
-			<a href="/cart" onclick={closeMenu}>Bag, {cart.count} {cart.count === 1 ? 'item' : 'items'}</a>
+			<a href="/account" onclick={closeMenu}
+				>{auth.user ? t('account.yourAccount') : t('account.signIn')}</a
+			>
+			<a href="/cart" onclick={closeMenu}>{bagLabel}</a>
+			<LanguageSwitcher class="menu-lang" />
 		</div>
 	</div>
 </dialog>

@@ -19,6 +19,7 @@
 	} from '#lib/components/store/shipping';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import { money } from '#lib/format';
+	import { t } from '#lib/i18n';
 	import { TERMS_VERSION } from '#lib/legal';
 	import { cart } from '#lib/stores/cart.svelte';
 	import type { StorefrontTheme } from '#lib/theme/storefront';
@@ -36,6 +37,15 @@
 	let termsAccepted = $state(false);
 	let website = $state('');
 	let turnstileContainer = $state<HTMLDivElement | null>(null);
+	let couponCode = $state('');
+	let couponError = $state('');
+	let couponBusy = $state(false);
+	let coupon = $state<{
+		valid: boolean;
+		discount_cents: number;
+		kind: string;
+		message: string;
+	} | null>(null);
 
 	// The page keeps the contact and address details; the delivery map owns the
 	// wilaya, commune and stop desk, and the human check owns its own state.
@@ -60,7 +70,16 @@
 	});
 
 	const shipping = $derived(shippingFor(cart.subtotal));
-	const total = $derived(cart.subtotal + shipping);
+	const discount = $derived(
+		coupon?.valid
+			? coupon.discount_cents > 0
+				? coupon.discount_cents
+				: coupon.kind === 'free_shipping'
+					? shipping
+					: 0
+			: 0
+	);
+	const total = $derived(Math.max(0, cart.subtotal + shipping - discount));
 	const hasStockIssue = $derived(
 		cart.items.some((line) => line.stock < 1 || line.quantity > line.stock)
 	);
@@ -89,6 +108,31 @@
 	function onDeliveryTypeChange(next: DeliveryType): void {
 		map.chooseDeliveryType(next);
 		errors = {};
+	}
+
+	async function applyCoupon(): Promise<void> {
+		const code = couponCode.trim().toUpperCase();
+		couponError = '';
+		coupon = null;
+		if (!code) return;
+		couponBusy = true;
+		try {
+			const result = await apiFetch<{
+				valid: boolean;
+				discount_cents: number;
+				kind: string;
+				message: string;
+			}>('/plugins/storeops/coupons/validate', {
+				method: 'POST',
+				body: { code, subtotal_cents: cart.subtotal, shipping_cents: shipping }
+			});
+			if (result.valid) coupon = result;
+			else couponError = result.message;
+		} catch (error) {
+			couponError = error instanceof Error ? error.message : 'The code could not be checked.';
+		} finally {
+			couponBusy = false;
+		}
 	}
 
 	async function placeOrder(event: SubmitEvent): Promise<void> {
@@ -136,7 +180,8 @@
 					check: check.body(),
 					website,
 					termsAccepted,
-					termsVersion: TERMS_VERSION
+					termsVersion: TERMS_VERSION,
+					couponCode: coupon?.valid ? couponCode : ''
 				})
 			});
 
@@ -153,6 +198,11 @@
 		} catch (err) {
 			let refreshed = false;
 			if (err instanceof ApiError) {
+				const couponMessage = err.fields.coupon ?? '';
+				if (couponMessage) {
+					coupon = null;
+					couponError = couponMessage;
+				}
 				if (err.code === 'price_changed') {
 					await cart.refreshPrices();
 					formError =
@@ -183,7 +233,7 @@
 </script>
 
 <svelte:head>
-	<title>Checkout | {data.theme.brand_name}</title>
+	<title>{t('checkout.title')} | {data.theme.brand_name}</title>
 	<meta
 		name="description"
 		content="Enter the delivery details, review the order and pay the courier in cash."
@@ -192,19 +242,19 @@
 </svelte:head>
 
 <div class="wrap page-head">
-	<h1>Checkout</h1>
-	<p class="lead">Cash on delivery across Algeria. We call before the order leaves the house.</p>
+	<h1>{t('checkout.title')}</h1>
+	<p class="lead">{t('checkout.lead')}</p>
 </div>
 
 <div class="wrap">
 	{#if !mounted}
-		<p class="loading" aria-live="polite">Loading your bag…</p>
+		<p class="loading" aria-live="polite">{t('cart.loading')}</p>
 	{:else if cart.items.length === 0}
 		<div class="empty-state">
-			<p class="meta">Empty bag</p>
-			<h2>Your bag is empty.</h2>
-			<p class="muted">There is nothing to send yet. Start on the shelf.</p>
-			<a class="btn btn-primary" href="/shop">Shop the shelf</a>
+			<p class="meta">{t('cart.emptyKicker')}</p>
+			<h2>{t('cart.emptyTitle')}</h2>
+			<p class="muted">{t('cart.emptyBody')}</p>
+			<a class="btn btn-primary" href="/shop">{t('cart.emptyCta')}</a>
 		</div>
 	{:else}
 		<div class="checkout-layout">
@@ -214,7 +264,7 @@
 				novalidate
 				aria-busy={busy ? 'true' : undefined}
 			>
-				<h2 class="form-title">Delivery details</h2>
+				<h2 class="form-title">{t('checkout.deliveryDetails')}</h2>
 
 				{#if formError}
 					<div class="form-error" role="alert" tabindex="-1" bind:this={errorBox}>
@@ -230,7 +280,7 @@
 
 				<div class="form-grid">
 					<div class="field field-full">
-						<label for="name">Full name</label>
+						<label for="name">{t('checkout.name')}</label>
 						<input
 							id="name"
 							name="name"
@@ -247,7 +297,7 @@
 					</div>
 
 					<div class="field">
-						<label for="email">Email</label>
+						<label for="email">{t('checkout.email')}</label>
 						<input
 							id="email"
 							name="email"
@@ -265,7 +315,7 @@
 					</div>
 
 					<div class="field">
-						<label for="phone">Phone</label>
+						<label for="phone">{t('checkout.phone')}</label>
 						<input
 							id="phone"
 							name="phone"
@@ -280,16 +330,16 @@
 						{#if errors.phone}
 							<p class="field-error" id="phone-error">{errors.phone}</p>
 						{:else}
-							<p class="meta" id="phone-hint">Algerian mobile, for example 0550 12 34 56.</p>
+							<p class="meta" id="phone-hint">{t('checkout.phoneHint')}</p>
 						{/if}
 					</div>
 
 					<div class="field">
-						<span class="field-label" id="wilaya-label">Wilaya</span>
+						<span class="field-label" id="wilaya-label">{t('checkout.wilaya')}</span>
 						<Dropdown
 							id="wilaya_code"
 							class="checkout-dropdown"
-							label="Wilaya"
+							label={t('checkout.wilaya')}
 							labelId="wilaya-label"
 							value={map.state.wilayaCode}
 							options={map.wilayaOptions}
@@ -304,11 +354,11 @@
 					</div>
 
 					<div class="field">
-						<span class="field-label" id="commune-label">Commune</span>
+						<span class="field-label" id="commune-label">{t('checkout.commune')}</span>
 						<Dropdown
 							id="commune_name"
 							class="checkout-dropdown"
-							label="Commune"
+							label={t('checkout.commune')}
 							labelId="commune-label"
 							value={map.state.communeName}
 							options={map.communeOptions}
@@ -324,12 +374,12 @@
 						{#if errors.commune_name}
 							<p class="field-error" id="commune-error">{errors.commune_name}</p>
 						{:else if map.communeLocked}
-							<p class="meta" id="commune-hint">The stop desk sets the commune.</p>
+							<p class="meta" id="commune-hint">{t('checkout.communeLocked')}</p>
 						{/if}
 					</div>
 
 					<fieldset class="field field-full delivery-choice">
-						<legend>Delivery</legend>
+						<legend>{t('checkout.delivery')}</legend>
 						<label class="delivery-option">
 							<input
 								type="radio"
@@ -340,8 +390,8 @@
 								onchange={() => onDeliveryTypeChange('home')}
 							/>
 							<span>
-								<span>Home delivery</span>
-								<span class="meta">To your door.</span>
+								<span>{t('checkout.home')}</span>
+								<span class="meta">{t('checkout.homeHint')}</span>
 							</span>
 						</label>
 						<label class="delivery-option">
@@ -354,15 +404,15 @@
 								onchange={() => onDeliveryTypeChange('stopdesk')}
 							/>
 							<span>
-								<span>Stop desk</span>
-								<span class="meta">Collect from a courier desk.</span>
+								<span>{t('checkout.stopDesk')}</span>
+								<span class="meta">{t('checkout.stopDeskHint')}</span>
 							</span>
 						</label>
 					</fieldset>
 
 					{#if map.state.deliveryType === 'home'}
 						<div class="field field-full">
-							<label for="address">Address</label>
+							<label for="address">{t('checkout.address')}</label>
 							<input
 								id="address"
 								name="address"
@@ -376,16 +426,16 @@
 							{#if errors.address}
 								<p class="field-error" id="address-error">{errors.address}</p>
 							{:else}
-								<p class="meta" id="address-hint">Street, building, floor.</p>
+								<p class="meta" id="address-hint">{t('checkout.addressHint')}</p>
 							{/if}
 						</div>
 					{:else}
 						<div class="field field-full">
-							<span class="field-label" id="stop-desk-label">Stop desk</span>
+							<span class="field-label" id="stop-desk-label">{t('checkout.stopDesk')}</span>
 							<Dropdown
 								id="stop_desk_id"
 								class="checkout-dropdown"
-								label="Stop desk"
+								label={t('checkout.stopDesk')}
 								labelId="stop-desk-label"
 								value={map.state.stopDeskId}
 								options={map.deskOptions}
@@ -403,13 +453,13 @@
 							{:else if map.selectedDesk?.address}
 								<p class="meta" id="stop-desk-hint">{map.selectedDesk?.address}</p>
 							{:else}
-								<p class="meta" id="stop-desk-hint">The desk that suits you.</p>
+								<p class="meta" id="stop-desk-hint">{t('checkout.stopDeskHint')}</p>
 							{/if}
 						</div>
 					{/if}
 
 					<div class="field field-full">
-						<label for="notes">Notes</label>
+						<label for="notes">{t('checkout.notes')}</label>
 						<textarea
 							id="notes"
 							name="notes"
@@ -424,7 +474,7 @@
 							<p class="field-error" id="notes-error">{errors.notes}</p>
 						{:else}
 							<p class="meta" id="notes-hint">
-								Optional. Gate codes, floor, a time that suits you.
+								{t('checkout.notesHint')}
 							</p>
 						{/if}
 					</div>
@@ -464,12 +514,12 @@
 				{/if}
 
 				<fieldset class="payment">
-					<legend>Payment</legend>
+					<legend>{t('checkout.payment')}</legend>
 					<label class="pay-option">
 						<input name="payment" type="radio" value="cod" checked disabled />
-						<span>Cash on delivery</span>
+						<span>{t('checkout.cash')}</span>
 					</label>
-					<p class="meta">The courier collects the total in cash. No card is charged here.</p>
+					<p class="meta">{t('checkout.cashNote')}</p>
 				</fieldset>
 
 				<div class="hp-field" aria-hidden="true">
@@ -600,7 +650,7 @@
 							aria-describedby={errors.terms ? 'terms-error' : 'terms-detail'}
 						/>
 						<div>
-							<label for="terms">I accept the terms of service.</label>
+							<label for="terms">{t('checkout.terms')}</label>
 							<p class="meta" id="terms-detail">
 								Read the <a href="/policies/terms" target="_blank" rel="noopener"
 									>terms of service</a
@@ -619,7 +669,7 @@
 				</div>
 
 				<div class="place-total">
-					<span>Total, cash on delivery</span>
+					<span>{t('checkout.totalCod')}</span>
 					<span class="mono">{money(total)}</span>
 				</div>
 
@@ -628,13 +678,13 @@
 					type="submit"
 					disabled={busy || hasStockIssue}
 				>
-					{busy ? 'Placing the order…' : 'Place the order'}
+					{busy ? t('checkout.placing') : t('checkout.placeOrder')}
 				</button>
-				<p class="meta place-note">No card is taken on this site.</p>
+				<p class="meta place-note">{t('checkout.noCard')}</p>
 			</form>
 
 			<aside class="summary checkout-summary" aria-labelledby="checkout-summary-title">
-				<h2 id="checkout-summary-title">Your order</h2>
+				<h2 id="checkout-summary-title">{t('checkout.summary')}</h2>
 
 				<div class="summary-lines">
 					{#each cart.items as line (line.key)}
@@ -652,29 +702,67 @@
 				</div>
 
 				<div class="summary-row">
-					<span>Subtotal</span>
+					<span>{t('summary.subtotal')}</span>
 					<span>{money(cart.subtotal)}</span>
 				</div>
 				<div class="summary-row">
-					<span>Shipping</span>
-					<span>{shipping === 0 ? 'Free' : money(shipping)}</span>
+					<span>{t('summary.shipping')}</span>
+					<span>{shipping === 0 ? t('summary.free') : money(shipping)}</span>
 				</div>
 
 				{#if shipping === 0}
-					<p class="meta">Shipping is free on this order.</p>
+					<p class="meta">{t('summary.freeOnOrder')}</p>
 				{:else}
 					<p class="meta">
-						Shipping is {money(SHIPPING_CENTS)}. Free over {money(FREE_SHIPPING_OVER_CENTS)}.
+						{t('summary.shippingNote', {
+							price: money(SHIPPING_CENTS),
+							threshold: money(FREE_SHIPPING_OVER_CENTS)
+						})}
 					</p>
 				{/if}
 
+				<div class="coupon-row">
+					<label for="coupon">{t('checkout.coupon')}</label>
+					<div class="coupon-input">
+						<input
+							id="coupon"
+							name="coupon"
+							type="text"
+							autocomplete="off"
+							placeholder={t('checkout.couponPlaceholder')}
+							bind:value={couponCode}
+							aria-invalid={couponError ? 'true' : undefined}
+							aria-describedby={couponError ? 'coupon-error' : undefined}
+							oninput={() => {
+								coupon = null;
+								couponError = '';
+							}}
+						/>
+						<button class="inline-action" type="button" onclick={applyCoupon} disabled={couponBusy}>
+							{t('checkout.applyCoupon')}
+						</button>
+					</div>
+					{#if couponError}
+						<p class="field-error" id="coupon-error" role="alert">{couponError}</p>
+					{:else if coupon?.valid}
+						<p class="meta">{t('checkout.couponApplied')}</p>
+					{/if}
+				</div>
+
+				{#if discount > 0}
+					<div class="summary-row">
+						<span>{t('summary.discount')}</span>
+						<span class="mono">-{money(discount)}</span>
+					</div>
+				{/if}
+
 				<div class="summary-total">
-					<span>Total</span>
+					<span>{t('summary.total')}</span>
 					<span>{money(total)}</span>
 				</div>
 
-				<p class="muted cash-note">Pay the courier when the order arrives.</p>
-				<a class="text-link edit-link" href="/cart">Edit bag</a>
+				<p class="muted cash-note">{t('checkout.payCourier')}</p>
+				<a class="text-link edit-link" href="/cart">{t('checkout.editBag')}</a>
 			</aside>
 		</div>
 	{/if}

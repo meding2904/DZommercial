@@ -272,19 +272,22 @@ pub async fn cache_read(State(state): State<CacheState>, request: Request, next:
         return next.run(request).await;
     }
 
-    // Borrow the key while checking the cache; only a miss needs an owned copy
-    // for the insert after the handler has run.
-    let key = request
+    // The key includes the resolved language: a handler may translate its body.
+    let path = request
         .uri()
         .path_and_query()
         .map(|value| value.as_str())
         .unwrap_or_else(|| request.uri().path());
+    let language = request
+        .extensions()
+        .get::<azahar_plugins::Language>()
+        .copied()
+        .unwrap_or_default();
+    let key = format!("{path}::{}", language.code());
 
-    if let Some(entry) = state.cache.get(key) {
+    if let Some(entry) = state.cache.get(&key) {
         return cached_response(&entry, &request);
     }
-
-    let key = key.to_string();
     let guard = loop {
         let mut guard = state.cache.begin_fill(&key);
         if guard.is_leader() {

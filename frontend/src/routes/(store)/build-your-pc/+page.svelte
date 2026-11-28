@@ -3,6 +3,7 @@
 	import { cart } from '#lib/stores/cart.svelte';
 	import { toast } from '#lib/stores/toast.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
+	import { t, type TranslationKey } from '#lib/i18n';
 	import type { Product } from '#lib/types';
 	import type { PageData } from './$types';
 
@@ -34,48 +35,32 @@
 
 	type Slot = {
 		slug: string;
-		label: string;
+		labelKey: TranslationKey;
 		required: boolean;
-		empty: string;
 	};
 
 	let { data }: { data: PageData } = $props();
 
 	const slots: Slot[] = [
-		{ slug: 'cpus', label: 'CPU', required: true, empty: 'No CPUs listed yet.' },
-		{
-			slug: 'motherboards',
-			label: 'Motherboard',
-			required: true,
-			empty: 'No motherboards listed yet.'
-		},
-		{ slug: 'memory', label: 'Memory', required: true, empty: 'No memory listed yet.' },
-		{ slug: 'storage', label: 'Storage', required: true, empty: 'No storage listed yet.' },
-		{
-			slug: 'psus',
-			label: 'Power supply',
-			required: true,
-			empty: 'No power supplies listed yet.'
-		},
-		{ slug: 'cases', label: 'Case', required: true, empty: 'No cases listed yet.' },
-		{
-			slug: 'gpus',
-			label: 'Graphics card',
-			required: false,
-			empty: 'No graphics cards listed yet.'
-		},
-		{ slug: 'cooling', label: 'Cooling', required: false, empty: 'No cooling listed yet.' }
+		{ slug: 'cpus', labelKey: 'pcb.slot.cpu', required: true },
+		{ slug: 'motherboards', labelKey: 'pcb.slot.motherboard', required: true },
+		{ slug: 'memory', labelKey: 'pcb.slot.memory', required: true },
+		{ slug: 'storage', labelKey: 'pcb.slot.storage', required: true },
+		{ slug: 'psus', labelKey: 'pcb.slot.psu', required: true },
+		{ slug: 'cases', labelKey: 'pcb.slot.case', required: true },
+		{ slug: 'gpus', labelKey: 'pcb.slot.gpu', required: false },
+		{ slug: 'cooling', labelKey: 'pcb.slot.cooling', required: false }
 	];
 
-	const slotGroups = [
+	const slotGroups: { id: string; titleKey: TranslationKey; slots: Slot[] }[] = [
 		{
 			id: 'required-parts',
-			title: 'Required parts',
+			titleKey: 'pcb.groupRequired',
 			slots: slots.filter((slot) => slot.required)
 		},
 		{
 			id: 'optional-parts',
-			title: 'Optional parts',
+			titleKey: 'pcb.groupOptional',
 			slots: slots.filter((slot) => !slot.required)
 		}
 	];
@@ -87,16 +72,16 @@
 		max_gpu_length_mm: 'mm'
 	};
 
-	const specFields: { key: string; label: string }[] = [
-		{ key: 'socket', label: 'Socket' },
-		{ key: 'memory_type', label: 'Memory' },
-		{ key: 'form_factor', label: 'Form factor' },
-		{ key: 'interface', label: 'Interface' },
-		{ key: 'tdp_watts', label: 'TDP' },
-		{ key: 'wattage_watts', label: 'Wattage' },
-		{ key: 'length_mm', label: 'Length' },
-		{ key: 'max_gpu_length_mm', label: 'Max GPU' },
-		{ key: 'supported_form_factor', label: 'Board sizes' }
+	const specFields: { key: string; labelKey: TranslationKey }[] = [
+		{ key: 'socket', labelKey: 'pcb.spec.socket' },
+		{ key: 'memory_type', labelKey: 'pcb.spec.memory' },
+		{ key: 'form_factor', labelKey: 'pcb.spec.formFactor' },
+		{ key: 'interface', labelKey: 'pcb.spec.interface' },
+		{ key: 'tdp_watts', labelKey: 'pcb.spec.tdp' },
+		{ key: 'wattage_watts', labelKey: 'pcb.spec.wattage' },
+		{ key: 'length_mm', labelKey: 'pcb.spec.length' },
+		{ key: 'max_gpu_length_mm', labelKey: 'pcb.spec.maxGpu' },
+		{ key: 'supported_form_factor', labelKey: 'pcb.spec.boardSizes' }
 	];
 
 	const optionFields: Record<string, string[]> = {
@@ -134,7 +119,9 @@
 	);
 
 	const missingRequired = $derived(
-		slots.filter((slot) => slot.required && !chosen[slot.slug]).map((slot) => slot.label)
+		slots
+			.filter((slot) => slot.required && !chosen[slot.slug])
+			.map((slot) => t(slot.labelKey))
 	);
 
 	const total = $derived(
@@ -148,7 +135,7 @@
 	const blockers = $derived.by(() => {
 		const reasons: string[] = [];
 		if (missingRequired.length > 0) {
-			reasons.push(`Still needed: ${missingRequired.join(', ')}.`);
+			reasons.push(t('pcb.reason.missingRequired', { parts: missingRequired.join(', ') }));
 		}
 
 		const cpu = chosen['cpus'];
@@ -162,10 +149,10 @@
 		const cpuSocket = firstAttribute(cpu, 'socket');
 		const boardSocket = firstAttribute(board, 'socket');
 		if (cpu && !cpuSocket) {
-			reasons.push(`The ${cpu.name} does not list a CPU socket, so the fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingSocket', { product: cpu.name }));
 		}
 		if (board && !boardSocket) {
-			reasons.push(`The ${board.name} does not list a CPU socket, so the fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingSocket', { product: board.name }));
 		}
 		if (
 			cpu &&
@@ -175,17 +162,22 @@
 			normalize(cpuSocket) !== normalize(boardSocket)
 		) {
 			reasons.push(
-				`The ${cpu.name} uses the ${cpuSocket} socket, but the ${board.name} uses ${boardSocket}.`
+				t('pcb.reason.socketMismatch', {
+					cpu: cpu.name,
+					cpuSocket,
+					board: board.name,
+					boardSocket
+				})
 			);
 		}
 
 		const memoryType = firstAttribute(memory, 'memory_type');
 		const boardMemory = firstAttribute(board, 'memory_type');
 		if (memory && !memoryType) {
-			reasons.push(`The ${memory.name} does not list a memory type, so the fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingMemory', { product: memory.name }));
 		}
 		if (board && !boardMemory) {
-			reasons.push(`The ${board.name} does not list a memory type, so the fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingMemory', { product: board.name }));
 		}
 		if (
 			memory &&
@@ -195,7 +187,12 @@
 			normalize(memoryType) !== normalize(boardMemory)
 		) {
 			reasons.push(
-				`The ${memory.name} is ${memoryType} memory, but the ${board.name} takes ${boardMemory}.`
+				t('pcb.reason.memoryMismatch', {
+					memory: memory.name,
+					memoryType,
+					board: board.name,
+					boardMemory
+				})
 			);
 		}
 
@@ -204,19 +201,17 @@
 			const cpuTdp = numberAttribute(cpu, 'tdp_watts');
 			const gpuTdp = numberAttribute(gpu, 'tdp_watts');
 			if (cpuTdp === null) {
-				reasons.push(`The ${cpu.name} does not list a TDP, so the power budget cannot be checked.`);
+				reasons.push(t('pcb.reason.missingTdp', { product: cpu.name }));
 			}
 			if (gpu && gpuTdp === null) {
-				reasons.push(`The ${gpu.name} does not list a TDP, so the power budget cannot be checked.`);
+				reasons.push(t('pcb.reason.missingTdp', { product: gpu.name }));
 			}
 			const needed = (cpuTdp ?? 0) + (gpuTdp ?? 0) + 150;
 			if (wattage === null) {
-				reasons.push(
-					`The ${psu.name} does not list a wattage, so the power budget cannot be checked.`
-				);
+				reasons.push(t('pcb.reason.missingWattage', { product: psu.name }));
 			} else if (wattage < needed) {
 				reasons.push(
-					`The ${psu.name} supplies ${wattage} W, but this build needs at least ${needed} W including 150 W of headroom.`
+					t('pcb.reason.psuShort', { psu: psu.name, wattage, needed })
 				);
 			}
 		}
@@ -224,10 +219,10 @@
 		const boardForm = firstAttribute(board, 'form_factor');
 		const caseForms = listAttribute(pcCase, 'supported_form_factor');
 		if (board && !boardForm) {
-			reasons.push(`The ${board.name} does not list a form factor, so the case fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingForm', { product: board.name }));
 		}
 		if (pcCase && caseForms.length === 0) {
-			reasons.push(`The ${pcCase.name} does not list supported board sizes, so the fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingCaseForms', { product: pcCase.name }));
 		}
 		if (
 			board &&
@@ -237,17 +232,22 @@
 			!caseForms.some((form) => normalize(form) === normalize(boardForm))
 		) {
 			reasons.push(
-				`The ${board.name} is ${boardForm}, but the ${pcCase.name} accepts ${displayAttribute(pcCase, 'supported_form_factor')}.`
+				t('pcb.reason.formMismatch', {
+					board: board.name,
+					boardForm,
+					case: pcCase.name,
+					caseForms: displayAttribute(pcCase, 'supported_form_factor')
+				})
 			);
 		}
 
 		const gpuLength = numberAttribute(gpu, 'length_mm');
 		const maxGpuLength = numberAttribute(pcCase, 'max_gpu_length_mm');
 		if (gpu && gpuLength === null) {
-			reasons.push(`The ${gpu.name} does not list its length, so the case fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingGpuLength', { product: gpu.name }));
 		}
 		if (gpu && pcCase && maxGpuLength === null) {
-			reasons.push(`The ${pcCase.name} does not list maximum graphics card length.`);
+			reasons.push(t('pcb.reason.missingCaseMaxGpu', { product: pcCase.name }));
 		}
 		if (
 			gpu &&
@@ -257,13 +257,18 @@
 			gpuLength > maxGpuLength
 		) {
 			reasons.push(
-				`The ${gpu.name} is ${gpuLength} mm long, but the ${pcCase.name} fits cards up to ${maxGpuLength} mm.`
+				t('pcb.reason.gpuTooLong', {
+					gpu: gpu.name,
+					gpuLength,
+					case: pcCase.name,
+					maxLength: maxGpuLength
+				})
 			);
 		}
 
 		const coolingSockets = listAttribute(cooling, 'socket');
 		if (cooling && coolingSockets.length === 0) {
-			reasons.push(`The ${cooling.name} does not list supported sockets, so the fit cannot be checked.`);
+			reasons.push(t('pcb.reason.missingCooling', { product: cooling.name }));
 		}
 		if (
 			cooling &&
@@ -273,7 +278,12 @@
 			!coolingSockets.some((socket) => normalize(socket) === normalize(cpuSocket))
 		) {
 			reasons.push(
-				`The ${cooling.name} fits ${coolingSockets.join(', ')}, not the ${cpuSocket} socket of the ${cpu.name}.`
+				t('pcb.reason.coolingMismatch', {
+					cooling: cooling.name,
+					sockets: coolingSockets.join(', '),
+					socket: cpuSocket,
+					cpu: cpu.name
+				})
 			);
 		}
 
@@ -327,7 +337,7 @@
 		for (const field of specFields) {
 			const value = displayAttribute(product, field.key);
 			if (!value) continue;
-			rows.push({ label: field.label, value: specValue(field.key, value) });
+			rows.push({ label: t(field.labelKey), value: specValue(field.key, value) });
 		}
 		return rows;
 	}
@@ -365,8 +375,8 @@
 			gallery: [],
 			featured: false,
 			active: true,
-			plugin_name: 'PC parts',
-			plugin_summary: 'PC part'
+			plugin_name: t('pcb.pluginName'),
+			plugin_summary: t('pcb.pluginSummary')
 		};
 	}
 
@@ -376,41 +386,38 @@
 		for (const part of selectedProducts) {
 			if (cart.add(toCartProduct(part), 1)) added += 1;
 		}
-		toast.show(`${added} parts added to the bag.`, '/cart', 'View bag');
+		toast.show(t('pcb.added', { count: added }), '/cart', t('pcb.viewBag'));
 	}
 </script>
 
 <svelte:head>
-	<title>Build your PC | {data.theme.brand_name}</title>
+	<title>{t('pcb.seoTitle', { brand: data.theme.brand_name })}</title>
 	<meta
 		name="description"
-		content="Choose a CPU, motherboard, memory, storage, power supply and case, check the fit, and add the build to your bag."
+		content={t('pcb.seoDescription')}
 	/>
-	<meta property="og:title" content={`Build your PC | ${data.theme.brand_name}`} />
+	<meta property="og:title" content={t('pcb.seoTitle', { brand: data.theme.brand_name })} />
 	<meta
 		property="og:description"
-		content="Choose compatible PC parts and add the whole build to your bag."
+		content={t('pcb.seoOgDescription')}
 	/>
 	<meta property="og:type" content="website" />
 </svelte:head>
 
 <div class="wrap page-head">
-	<p class="meta">The workbench</p>
-	<h1>Build your PC</h1>
-	<p class="lead">
-		Choose one part for each slot. The checks below compare the listed specs before anything goes
-		in the bag.
-	</p>
+	<p class="meta">{t('pcb.kicker')}</p>
+	<h1>{t('pcb.title')}</h1>
+	<p class="lead">{t('pcb.lead')}</p>
 </div>
 
 {#if data.apiDown}
 	<div class="wrap">
 		<div class="empty-state build-state">
-			<p class="meta">Parts shelf offline</p>
-			<h2>The builder could not load.</h2>
-			<p class="muted">The parts API is not answering. Nothing in your bag was lost.</p>
+			<p class="meta">{t('pcb.offlineKicker')}</p>
+			<h2>{t('pcb.offlineTitle')}</h2>
+			<p class="muted">{t('pcb.offlineBody')}</p>
 			<button class="btn btn-secondary" type="button" onclick={() => location.reload()}>
-				Reload the builder
+				{t('pcb.reload')}
 			</button>
 		</div>
 	</div>
@@ -420,8 +427,8 @@
 			{#each slotGroups as group (group.id)}
 				<section class="part-group" aria-labelledby={group.id}>
 					<div class="group-head">
-						<h2 id={group.id}>{group.title}</h2>
-						<span class="meta">{group.slots.length} slots</span>
+						<h2 id={group.id}>{t(group.titleKey)}</h2>
+						<span class="meta">{t('pcb.slots', { count: group.slots.length })}</span>
 					</div>
 
 					<div class="slot-grid">
@@ -431,22 +438,22 @@
 							{@const picked = chosen[slot.slug]}
 							<fieldset class="slot">
 								<legend>
-									{slot.label}
-									<span class="meta">{slot.required ? 'Required' : 'Optional'}</span>
+									{t(slot.labelKey)}
+									<span class="meta">{t(slot.required ? 'pcb.required' : 'pcb.optional')}</span>
 								</legend>
 
 								{#if products.length === 0}
-									<p class="slot-empty muted">{slot.empty}</p>
+									<p class="slot-empty muted">{t('pcb.empty', { part: t(slot.labelKey) })}</p>
 								{:else if available.length === 0}
-									<p class="slot-empty muted">Every part in this slot is sold out.</p>
+									<p class="slot-empty muted">{t('pcb.soldOut')}</p>
 								{:else}
 									<Dropdown
 										id={`slot-${slot.slug}`}
 										class="builder-dropdown"
-										label={`Choose a ${slot.label.toLowerCase()}`}
+										label={t('pcb.choose', { part: t(slot.labelKey) })}
 										value={selections[slot.slug] ?? ''}
 										options={[
-											{ value: '', label: `Choose a ${slot.label.toLowerCase()}` },
+											{ value: '', label: t('pcb.choose', { part: t(slot.labelKey) }) },
 											...available.map((product) => ({
 												value: product.id,
 												label: optionLabel(product, slot.slug)
@@ -490,13 +497,13 @@
 		</div>
 
 		<aside class="summary" aria-labelledby="summary-title">
-			<h2 id="summary-title">Your build</h2>
+			<h2 id="summary-title">{t('pcb.summary')}</h2>
 
 			<dl class="build-lines">
 				{#each slots as slot (slot.slug)}
 					{@const picked = chosen[slot.slug]}
 					<div class="build-line">
-						<dt>{slot.label}</dt>
+						<dt>{t(slot.labelKey)}</dt>
 						<dd>
 							{#if picked}
 								<span class="build-name">{picked.name}</span>
@@ -508,7 +515,7 @@
 								</span>
 							{:else}
 								<span class="build-missing">
-									{slot.required ? 'Not chosen, required' : 'Not chosen'}
+									{t(slot.required ? 'pcb.notChosenRequired' : 'pcb.notChosen')}
 								</span>
 							{/if}
 						</dd>
@@ -517,15 +524,15 @@
 			</dl>
 
 			<div class="summary-total">
-				<span>Total</span>
+				<span>{t('pcb.total')}</span>
 				<span>{money(total, currency)}</span>
 			</div>
 
-			<p class="meta">One of each chosen part goes in the bag.</p>
+			<p class="meta">{t('pcb.oneEach')}</p>
 
 			{#if blockers.length > 0}
 				<div class="blockers" role="status">
-					<h3>Before this build can go in the bag</h3>
+					<h3>{t('pcb.blockers')}</h3>
 					<ul>
 						{#each blockers as reason}
 							<li>{reason}</li>
@@ -533,19 +540,19 @@
 					</ul>
 				</div>
 				<button class="btn btn-primary btn-block" type="button" disabled>
-					Add this build to the bag
+					{t('pcb.add')}
 				</button>
 			{:else}
 				<p class="ready">
-					<span class="meta">Ready.</span>
-					All required parts are chosen and the listed specs fit together.
+					<span class="meta">{t('pcb.ready')}</span>
+					{t('pcb.readyBody')}
 				</p>
 				<button class="btn btn-primary btn-block" type="button" onclick={addBuild}>
-					Add this build to the bag
+					{t('pcb.add')}
 				</button>
 			{/if}
 
-			<a class="text-link summary-link" href="/cart">View the bag</a>
+			<a class="text-link summary-link" href="/cart">{t('pcb.viewBag')}</a>
 		</aside>
 	</div>
 {/if}

@@ -231,6 +231,7 @@ pub fn build_router(
         }))
         .layer(from_fn(middleware::log_requests))
         .layer(from_fn(middleware::reject_head))
+        .layer(from_fn(crate::language::attach_language))
         .layer(from_fn(middleware::request_id))
         .layer(from_fn_with_state(state, middleware::security_headers))
 }

@@ -200,3 +200,34 @@ pub fn default_preset(preset: &str) -> String {
         preset.to_string()
     }
 }
+
+impl Store {
+    pub async fn two_factor_enabled(&self, user_id: &str) -> Result<bool, StoreError> {
+        let mut rows = match self
+            .conn()
+            .query(
+                "SELECT enabled FROM storeops_admin_2fa WHERE user_id = ?",
+                libsql::params![user_id],
+            )
+            .await
+        {
+            Ok(rows) => rows,
+            // A build without the storeops migration has no second factor.
+            // Operational failures still propagate and fail login closed.
+            Err(error)
+                if error
+                    .to_string()
+                    .to_ascii_lowercase()
+                    .contains("no such table") =>
+            {
+                return Ok(false);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let Some(row) = rows.next().await? else {
+            return Ok(false);
+        };
+        let enabled: i64 = row.get(0)?;
+        Ok(enabled != 0)
+    }
+}

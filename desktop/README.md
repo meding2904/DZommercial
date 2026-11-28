@@ -1,5 +1,9 @@
 # Azahar desktop admin
 
+> **Deprecated.** This Go Wails host is frozen and kept only as the oracle for the shared
+> renderer and the bridge contract. The maintained host is `crates/azahar-desktop` with
+> `crates/azahar-desktop-api`. See [`DEPRECATED.md`](DEPRECATED.md).
+
 The owner's counter app, migrated from Electron to [Wails v2](https://wails.io) with a Go
 backend. The renderer is the same dependency-free admin UI. Go owns the HTTP client, the
 session, the server address and every validation boundary.

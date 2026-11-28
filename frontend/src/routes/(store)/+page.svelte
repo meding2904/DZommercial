@@ -3,6 +3,7 @@
 	import ProductImage from '#lib/components/ProductImage.svelte';
 	import ProductCard from '#lib/components/ProductCard.svelte';
 	import WordStatement from '#lib/components/WordStatement.svelte';
+	import { categoryDescription, categoryLabel } from '#lib/i18n';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -111,8 +112,8 @@
 	<div class="category-band">
 		{#each data.categories as category}
 			<a href={`/shop?category=${category.slug}`}>
-				<strong>{category.name}</strong>
-				<span>{category.description}</span>
+				<strong>{categoryLabel(category.slug, category.name)}</strong>
+				<span>{categoryDescription(category.slug, category.description)}</span>
 			</a>
 		{/each}
 	</div>

@@ -65,6 +65,7 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(azahar_plugin_codemode::new()))?;
     registry.register(Arc::new(azahar_plugin_phone::new()))?;
     registry.register(Arc::new(azahar_plugin_ai::new()))?;
+    registry.register(Arc::new(azahar_plugin_storeops::new()))?;
     registry.validate_dependencies()?;
 
     let migrations: Vec<PluginMigration> = registry
@@ -188,7 +189,8 @@ async fn run() -> anyhow::Result<()> {
     let state = AppState::new(cfg.clone(), store.clone(), registry, shipping);
     let plugin_routes = axum::Router::new()
         .merge(azahar_plugin_codemode::codemode_routes())
-        .merge(azahar_plugin_ai::ai_routes());
+        .merge(azahar_plugin_ai::ai_routes())
+        .merge(azahar_plugin_storeops::storeops_routes());
     let server = Server::bind(&cfg.api_addr, state.clone(), plugin_routes).await?;
     info!(
         addr = %server.local_addr()?,
@@ -227,6 +229,11 @@ async fn run() -> anyhow::Result<()> {
         cfg.audit_batch_interval,
         audit_shutdown.clone(),
     ));
+    let storeops_store = store.clone();
+    let storeops_shutdown = shutdown.clone();
+    tokio::spawn(async move {
+        azahar_plugin_storeops::run(storeops_store, storeops_shutdown).await;
+    });
 
     let signal_token = shutdown.clone();
     tokio::spawn(async move {

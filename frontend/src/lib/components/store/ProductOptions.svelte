@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pluginFieldLabel, t } from '#lib/i18n';
 	import { isValueAvailable } from '#lib/product-options';
 	import type { Product } from '#lib/types';
 
@@ -37,8 +38,8 @@
 				aria-describedby={field.help ? `${product.id}-${field.key}-help` : undefined}
 			>
 				<legend>
-					{field.label}
-					{#if field.required}<span class="required">Required</span>{/if}
+					{pluginFieldLabel(field.key, field.label)}
+					{#if field.required}<span class="required">{t('plugin.required')}</span>{/if}
 				</legend>
 				<div class="option-values">
 					{#each product.attributes[field.key] ?? [] as value (value)}
@@ -57,7 +58,7 @@
 								checked={selected[field.key] === value}
 								onchange={() => choose(field.key, value)}
 							/>
-							<span>{value}{#if !isAvailable}<span class="sr-only">, sold out</span>{/if}</span>
+							<span>{value}{#if !isAvailable}<span class="sr-only">, {t('plugin.soldOut')}</span>{/if}</span>
 						</label>
 					{/each}
 				</div>

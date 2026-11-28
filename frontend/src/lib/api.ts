@@ -22,6 +22,11 @@ type RequestOptions = Omit<RequestInit, 'body'> & {
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
 	const headers = new Headers(options.headers);
 	headers.set('X-Requested-With', 'azahar-web');
+	const language =
+		typeof document !== 'undefined' && document.documentElement.lang
+			? document.documentElement.lang
+			: 'en';
+	headers.set('Accept-Language', language);
 
 	const csrf = readCsrfToken();
 	if (csrf) headers.set(CSRF_HEADER, csrf);

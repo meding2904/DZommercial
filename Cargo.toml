@@ -19,6 +19,7 @@ members = [
   "crates/azahar-plugin-pcbuilder",
   "crates/azahar-plugin-pcparts",
   "crates/azahar-plugin-phone",
+  "crates/azahar-plugin-storeops",
   "crates/azahar-plugins",
   "crates/azahar-productrules",
   "crates/azahar-secrets",
@@ -54,6 +55,7 @@ azahar-plugin-oils = { path = "crates/azahar-plugin-oils" }
 azahar-plugin-pcbuilder = { path = "crates/azahar-plugin-pcbuilder" }
 azahar-plugin-pcparts = { path = "crates/azahar-plugin-pcparts" }
 azahar-plugin-phone = { path = "crates/azahar-plugin-phone" }
+azahar-plugin-storeops = { path = "crates/azahar-plugin-storeops" }
 azahar-plugins = { path = "crates/azahar-plugins" }
 azahar-productrules = { path = "crates/azahar-productrules" }
 azahar-secrets = { path = "crates/azahar-secrets" }

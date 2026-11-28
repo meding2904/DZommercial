@@ -11,10 +11,11 @@ The demo is one configuration of those pieces: a fictional skincare house. A cus
 browse the catalogue and place an order; the owner can see the takings, pack orders, create
 courier parcels, edit products, change the shop's design and configure plugins.
 
-The framework code lives in `backend/`, `frontend/` and `desktop/`. The catalogue, accounts,
-orders and photographs here are demo data.
+The maintained framework lives in `crates/` and `frontend/`. The original Go API in
+`backend/` and the Go Wails host in `desktop/` are **deprecated**, frozen and kept only as the
+differential oracle. The catalogue, accounts, orders and photographs here are demo data.
 
-Six plugins ship with the framework:
+Seven plugins ship with the framework:
 
 - **Oil shelf**: the skincare product type. Size, concerns, materials and instructions are
   plugin fields, not core columns.
@@ -28,6 +29,10 @@ Six plugins ship with the framework:
   OpenAI-compatible endpoint, configured with an encrypted API key.
 - **Code mode**: an admin AI console that plans storefront and catalogue changes, shows the
   plan, then applies it through validated actions with an audit trail.
+- **Store operations**: COD confirmation and duplicate-risk checks, returns and exchanges,
+  coupons, reviews, customer addresses, password reset, email verification, admin 2FA
+  enrollment, WhatsApp/SMS/email notifications, signed webhooks, API keys, analytics, search
+  and courier labels. See `docs/STOREOPS.md`.
 
 The framework also ships with limited-time sale prices, five storefront style presets, an
 employee role with a read-only catalogue, counter sales and order fulfilment, and a durable
@@ -100,22 +105,16 @@ window where you type commands.
 2. Run:
 
    ```bash
-   ./deploy/kiri-up.sh
+   ./deploy/kiri-rust.sh
    ```
 
 3. Wait for the build to finish. The first build can take a few minutes.
-4. When the command prints `Azahar is running at http://localhost:3000`, open that address in
-   a browser.
+4. When the command prints `Azahar (Rust API) is running at http://localhost:3000`, open that
+   address in a browser.
 
 The command also prints the admin gate and the demo logins. Keep the terminal open, or note
-the gate link.
-
-If Kiri's image builder is unavailable, the script switches to the local build automatically.
-You can also start that path directly:
-
-```bash
-./deploy/kiri-local.sh
-```
+the gate link. The script builds the Rust API and the web app on the host, then runs the
+database, API and web containers in Kiri.
 
 Only the web app is published on port 3000. In development the API is also published on
 `127.0.0.1:8080` so the desktop admin can reach it directly; the database stays on the private
@@ -157,11 +156,12 @@ a second storefront: the ledger, a counter sale, orders, products and stock, cus
 staff. The Rust host talks to the API through `azahar-desktop-api`; the static renderer has no
 network access of its own. The SvelteKit web app is not in the path.
 
-The migration branch has two hosts: the Rust Tauri app in `crates/azahar-desktop` (the port)
-and the original Go Wails app in `desktop/` (kept runnable as the oracle). Both load the same
-static renderer in `desktop/frontend`; the Tauri host injects a `window.go.main.App` bridge so
-the renderer is unchanged. They use the same API, roles and audit trail as the web admin. The
-storefront editor, plugin settings and the AI screens remain in the web admin.
+The maintained host is the Rust Tauri app in `crates/azahar-desktop`. The original Go Wails
+app in `desktop/` is deprecated and kept runnable only as the oracle for the shared renderer
+and the `window.go.main.App` bridge. Both load the same static renderer in `desktop/frontend`;
+the Tauri host injects the bridge so the renderer is unchanged. They use the same API, roles
+and audit trail as the web admin. The storefront editor, plugin settings and the AI screens
+remain in the web admin.
 
 ### Run it
 
@@ -515,29 +515,35 @@ The detailed threat model is in `docs/SECURITY.md`. The last penetration test re
 
 ## For developers
 
-The framework is a Go API, a SvelteKit 3 frontend and a Turso/libSQL database, run in Kiri
-containers. The demo shop is one deployment of it.
+The framework is a Rust API, a SvelteKit 3 frontend and a Turso/libSQL database, run in
+Kiri containers. The demo shop is one deployment of it.
 
 ```bash
-make check       # frontend type-check and tests, Go vet and tests, Wails app tests
-make build       # build the frontend and the Go API
-make smoke       # call the public API endpoints
+make rust-check  # fmt, clippy and the Rust test suite
+make check       # frontend type-check and tests, Rust tests, Go oracle and Wails checks
+make kiri-rust   # Rust API and web app through Kiri
 make dev-db      # local database on :8880
-make dev-api     # Go API on :8080
 make dev-web     # SvelteKit development server on :5173
-make desktop-deps   # install the Wails CLI
-make desktop     # run the Wails admin app against the local API
-make desktop-build  # native Wails binary in desktop/build/bin/
-make desktop-package  # Linux tarball with binary, desktop entry and icon
+make desktop-rust   # run the Rust Tauri admin app
+make desktop-smoke  # headless Tauri smoke test
 make loadtest    # short read probe (100 requests; LOADTEST_ARGS="-c 50 -n 5000" for more)
+```
+
+The Go oracle is deprecated and kept for parity checks only:
+
+```bash
+make dev-api     # deprecated Go API on :8080
+make build       # build the frontend and the deprecated Go API
+make desktop     # deprecated Go Wails host
+make desktop-package  # deprecated Go Linux tarball
 ```
 
 In local development without Kiri, the admin gate defaults to
 `http://localhost:5173/ops-devtoken`. Set `ADMIN_ACCESS_TOKEN` to use a different value.
 
 The API contract is in `docs/API.md`. The plugin and theme guide is in `docs/PLUGINS.md`.
-The load probe and the last local results are in `scripts/loadtest/README.md`. The Go API
-notes are in `backend/README.md`. Database migrations are in
+The load probe and the last local results are in `scripts/loadtest/README.md`. The deprecated
+Go API notes are in `backend/README.md`. Database migrations are in
 `backend/migrations/` and run at startup; plugin migrations run after them. The demo seeder
 is idempotent and runs only when `SEED_DEMO=true` and the tables are empty, so demo data
 never mixes with an existing database.
@@ -707,8 +713,9 @@ timestamps and session tokens are normalised before comparison.
 
 ## Upcoming
 
-- WhatsApp Business API integration for order and delivery updates. Not implemented in this
-  demo.
+- Per-event WhatsApp template management in the admin UI and more carrier adapters. The
+  store operations plugin already ships template selection through its API, a configured
+  second rate adapter, courier labels and the 2FA login challenge.
 
 ## License
 

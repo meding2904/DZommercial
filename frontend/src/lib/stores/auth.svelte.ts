@@ -6,6 +6,7 @@ class Auth {
 	loaded = $state(false);
 	busy = $state(false);
 	error = $state('');
+	pendingTwoFactor = $state(false);
 
 	get isAdmin(): boolean {
 		return this.user?.role === 'admin';
@@ -23,6 +24,7 @@ class Auth {
 		try {
 			const data = await apiFetch<{ user: User }>('/auth/me');
 			this.user = data.user;
+			this.pendingTwoFactor = false;
 		} catch (error) {
 			if (!(error instanceof ApiError) || error.status !== 401) {
 				this.error = error instanceof Error ? error.message : 'Could not load your account.';
@@ -33,19 +35,47 @@ class Auth {
 		}
 	}
 
-	async login(email: string, password: string): Promise<User> {
+	async login(email: string, password: string): Promise<User | null> {
 		this.busy = true;
 		this.error = '';
 		try {
-			const data = await apiFetch<{ user: User }>('/auth/login', {
+			const data = await apiFetch<{ user?: User; two_factor_required?: boolean }>('/auth/login', {
 				method: 'POST',
 				body: { email, password }
 			});
+			if (data.two_factor_required) {
+				this.user = null;
+				this.loaded = true;
+				this.pendingTwoFactor = true;
+				return null;
+			}
+			if (!data.user) throw new Error('Could not sign in.');
 			this.user = data.user;
 			this.loaded = true;
+			this.pendingTwoFactor = false;
 			return data.user;
 		} catch (error) {
 			this.error = error instanceof Error ? error.message : 'Could not sign in.';
+			throw error;
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	async verifyTwoFactor(code: string): Promise<User> {
+		this.busy = true;
+		this.error = '';
+		try {
+			const data = await apiFetch<{ user: User }>('/auth/2fa/verify', {
+				method: 'POST',
+				body: { code }
+			});
+			this.user = data.user;
+			this.loaded = true;
+			this.pendingTwoFactor = false;
+			return data.user;
+		} catch (error) {
+			this.error = error instanceof Error ? error.message : 'Could not verify the code.';
 			throw error;
 		} finally {
 			this.busy = false;
@@ -62,6 +92,7 @@ class Auth {
 			});
 			this.user = data.user;
 			this.loaded = true;
+			this.pendingTwoFactor = false;
 			return data.user;
 		} catch (error) {
 			this.error = error instanceof Error ? error.message : 'Could not create the account.';
@@ -77,6 +108,7 @@ class Auth {
 			await apiFetch<void>('/auth/logout', { method: 'POST' });
 		} finally {
 			this.user = null;
+			this.pendingTwoFactor = false;
 			this.busy = false;
 		}
 	}

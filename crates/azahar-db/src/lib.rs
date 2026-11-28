@@ -52,6 +52,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "011_web_sessions.sql",
         include_str!("../migrations/011_web_sessions.sql"),
     ),
+    (
+        "012_storeops_core.sql",
+        include_str!("../migrations/012_storeops_core.sql"),
+    ),
 ];
 
 #[derive(Debug, thiserror::Error)]

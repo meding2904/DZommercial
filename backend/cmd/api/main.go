@@ -1,3 +1,4 @@
+// Deprecated: kept only as the differential oracle. The maintained implementation is in crates/.
 package main
 
 import (

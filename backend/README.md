@@ -1,5 +1,9 @@
 # Azahar API
 
+> **Deprecated.** This Go API is frozen and kept only as the differential oracle. The
+> maintained API is `crates/azahar-api` with `crates/azahar-httpapi`. See
+> [`DEPRECATED.md`](DEPRECATED.md).
+
 Go API for the Azahar demo storefront. It serves the public catalog, accounts, checkout,
 order lookup by token and the admin dashboard against libSQL/Turso.
 

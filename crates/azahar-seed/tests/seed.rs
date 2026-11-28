@@ -66,7 +66,7 @@ async fn demo_seed_fills_every_stage_and_second_run_is_a_noop() {
         }
     );
 
-    // --- users ---------------------------------------------------------
+    // users
     assert_eq!(store.count_users().await.expect("count users"), 15);
     for (id, email, password, role) in [
         (
@@ -128,7 +128,7 @@ async fn demo_seed_fills_every_stage_and_second_run_is_a_noop() {
         today - TimeDelta::days(3)
     );
 
-    // --- catalogue -----------------------------------------------------
+    // catalogue
     assert_eq!(store.count_products().await.expect("count products"), 17);
     let products = store
         .list_products(&all_products_filter())
@@ -278,7 +278,7 @@ async fn demo_seed_fills_every_stage_and_second_run_is_a_noop() {
         0
     );
 
-    // --- framework rows are left untouched -----------------------------
+    // framework rows are left untouched
     let (theme_raw, _) = store
         .storefront_settings()
         .await
@@ -295,7 +295,7 @@ async fn demo_seed_fills_every_stage_and_second_run_is_a_noop() {
     let (plugin_settings, _) = store.plugin_settings("ai").await.expect("plugin settings");
     assert_eq!(plugin_settings, r#"{"enabled":false}"#);
 
-    // --- orders --------------------------------------------------------
+    // orders
     assert_eq!(store.count_orders().await.expect("count orders"), 48);
     let orders = store
         .admin_orders(&admin_filter())
@@ -478,7 +478,7 @@ async fn demo_seed_fills_every_stage_and_second_run_is_a_noop() {
     }
     assert!((48..=192).contains(&total_items));
 
-    // --- second run ----------------------------------------------------
+    // second run
     let admin_before = store
         .user_by_id("usr_admin")
         .await

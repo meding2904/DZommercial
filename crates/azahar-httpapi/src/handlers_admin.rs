@@ -68,9 +68,7 @@ fn intake_problem(error: &IntakeError) -> ApiProblem {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Orders
-// ---------------------------------------------------------------------------
 
 /// `GET /api/admin/orders`.
 pub async fn orders(
@@ -143,9 +141,7 @@ pub async fn order_status(
     ))
 }
 
-// ---------------------------------------------------------------------------
 // Customers
-// ---------------------------------------------------------------------------
 
 /// `GET /api/admin/customers`.
 pub async fn customers(State(state): State<AppState>) -> Result<Response, ApiProblem> {
@@ -158,9 +154,7 @@ pub async fn customers(State(state): State<AppState>) -> Result<Response, ApiPro
     Ok(json_response(200, &json!({"customers": result})))
 }
 
-// ---------------------------------------------------------------------------
 // Team
-// ---------------------------------------------------------------------------
 
 /// `GET /api/admin/team`.
 pub async fn team(State(state): State<AppState>) -> Result<Response, ApiProblem> {
@@ -276,9 +270,7 @@ pub async fn update_team_role(
     ))
 }
 
-// ---------------------------------------------------------------------------
 // Preferences
-// ---------------------------------------------------------------------------
 
 /// `GET /api/admin/preferences`.
 pub async fn get_preferences(CurrentUser(current): CurrentUser) -> Response {
@@ -359,9 +351,7 @@ pub async fn put_preferences(
     Ok(json_response(200, &json!({"theme_preset": preset})))
 }
 
-// ---------------------------------------------------------------------------
 // Counter sale
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]

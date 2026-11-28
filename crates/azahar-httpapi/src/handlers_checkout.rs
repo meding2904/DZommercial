@@ -501,9 +501,7 @@ fn intake_problem(error: &IntakeError) -> ApiProblem {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Rate limiting
-// ---------------------------------------------------------------------------
 
 /// The shared limiter check, with Go's 429 body and `Retry-After` header.
 ///
@@ -527,9 +525,7 @@ pub(crate) fn check_limiter(limiter: &crate::ratelimit::RateLimiter, ip: &str) -
     Some(response)
 }
 
-// ---------------------------------------------------------------------------
 // Router
-// ---------------------------------------------------------------------------
 
 /// The two checkout routes. `router.rs` only needs
 /// `.merge(checkout_routes())`; the checkout and challenge limiters and the

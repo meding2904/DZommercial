@@ -103,7 +103,6 @@ pub struct ProductPatch {
     pub active: Option<bool>,
 }
 
-/// A parsed plan.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Plan {
     pub summary: String,
@@ -206,9 +205,7 @@ pub(crate) fn registry_read<T>(
     })
 }
 
-// ---------------------------------------------------------------------------
 // Plan parsing
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct Envelope {
@@ -571,9 +568,7 @@ fn decode_attributes(raw: &str) -> Result<HashMap<String, Vec<String>>, ()> {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Encoding
-// ---------------------------------------------------------------------------
 
 /// Go `json.Marshal(plan)` with patch objects compacted and HTML-escaped.
 #[must_use]
@@ -689,9 +684,7 @@ pub fn encode_result_list(results: &[ActionResult]) -> String {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Shape validation
-// ---------------------------------------------------------------------------
 
 /// Validates every action against the current theme, applying theme patches in
 /// order. A `product.create` draft is trimmed and normalised in place, exactly
@@ -795,9 +788,7 @@ pub fn validate_plan_shape(
     Ok(theme)
 }
 
-// ---------------------------------------------------------------------------
 // Theme patches
-// ---------------------------------------------------------------------------
 
 /// The theme as a JSON object without `updated_at`.
 pub fn theme_object(theme: &Theme) -> Result<JsonMap<String, serde_json::Value>, String> {
@@ -941,9 +932,7 @@ pub fn apply_theme_patch(theme: &Theme, raw: Option<&RawValue>) -> Result<Theme,
     Ok(next)
 }
 
-// ---------------------------------------------------------------------------
 // Product patches and drafts
-// ---------------------------------------------------------------------------
 
 /// Parses and validates a `product.update` patch.
 pub fn parse_product_patch(raw: Option<&RawValue>) -> Result<ProductPatch, String> {
@@ -1179,9 +1168,7 @@ fn go_lower(value: &str) -> String {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
 // References and baselines
-// ---------------------------------------------------------------------------
 
 /// Checks that every referenced product, category and order exists and that
 /// the order move is allowed.

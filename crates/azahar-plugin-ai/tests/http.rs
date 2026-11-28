@@ -38,9 +38,7 @@ const ADMIN_ID: &str = "usr_admin";
 const CUSTOMER_ID: &str = "usr_customer";
 const PRODUCT_ID: &str = "prd_serum";
 
-// ---------------------------------------------------------------------------
 // Courier stub (AppState needs one)
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
 struct StubCourier;
@@ -87,9 +85,7 @@ impl Courier for StubCourier {
     }
 }
 
-// ---------------------------------------------------------------------------
 // OpenAI mock
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MockMode {
@@ -163,9 +159,7 @@ async fn start_mock(mode: MockMode, capture: Capture) -> String {
     format!("http://{address}/v1")
 }
 
-// ---------------------------------------------------------------------------
 // Fixture
-// ---------------------------------------------------------------------------
 
 async fn login_admin(session: Session) -> StatusCode {
     session
@@ -302,9 +296,7 @@ async fn fixture_with(options: Options) -> Fixture {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Seed data
-// ---------------------------------------------------------------------------
 
 async fn insert_user(store: &Store, id: &str, email: &str, role: &str) {
     store
@@ -530,9 +522,7 @@ async fn seed(store: &Store) {
     insert_item(store, "itm_old", "ord_old", PRODUCT_ID, 9, 405_000).await;
 }
 
-// ---------------------------------------------------------------------------
 // Request helpers
-// ---------------------------------------------------------------------------
 
 async fn login(app: &Router, path: &str) -> String {
     let response = app
@@ -634,9 +624,7 @@ async fn run_count(store: &Store) -> i64 {
     row.get(0).expect("count")
 }
 
-// ---------------------------------------------------------------------------
 // Store analysis
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn analyze_store_writes_a_run_and_lists_it() {
@@ -750,9 +738,7 @@ async fn analyze_product_uses_sales_facts_and_defaults_days() {
     assert_eq!(run_count(&fixture.store).await, 1);
 }
 
-// ---------------------------------------------------------------------------
 // Refusals
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn analyze_validates_the_request_body() {
@@ -916,9 +902,7 @@ async fn analyze_maps_upstream_failures_and_timeouts() {
     assert_eq!(run_count(&slow.store).await, 0);
 }
 
-// ---------------------------------------------------------------------------
 // Runs listing and guards
-// ---------------------------------------------------------------------------
 
 async fn insert_run(store: &Store, id: &str, created_at: &str) {
     store

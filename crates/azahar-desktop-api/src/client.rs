@@ -47,7 +47,6 @@ pub(crate) struct State {
     pub image_timeout: Duration,
 }
 
-/// Options for constructing a client.
 pub struct ClientOptions {
     pub version: String,
     pub profile_dir: PathBuf,
@@ -92,7 +91,6 @@ impl ClientOptions {
     }
 }
 
-/// Desktop API client.
 pub struct Client {
     pub(crate) version: String,
     pub(crate) profile_dir: PathBuf,

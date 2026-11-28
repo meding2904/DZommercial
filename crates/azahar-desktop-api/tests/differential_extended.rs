@@ -241,7 +241,7 @@ fn expires_from_unix(seconds: i64) -> Option<SystemTime> {
     }
 }
 
-// --- Pure helpers -------------------------------------------------------
+// Pure helpers
 
 fn setting_documents() -> Vec<String> {
     let mut documents = vec![
@@ -511,7 +511,7 @@ fn pure_helpers(checker: &mut Checker) {
     }
 }
 
-// --- Settings files -----------------------------------------------------
+// Settings files
 
 fn run_settings_load(input: &Value) -> Value {
     let root = tempfile::tempdir().expect("settings temp");
@@ -794,7 +794,7 @@ fn write_private_files(checker: &mut Checker) {
     }
 }
 
-// --- Secret stores ------------------------------------------------------
+// Secret stores
 
 struct ScriptStore {
     state: Mutex<(Option<String>, bool, bool)>,
@@ -1085,7 +1085,7 @@ fn secret_stores(checker: &mut Checker) {
     }
 }
 
-// --- Scripted clients ---------------------------------------------------
+// Scripted clients
 
 #[derive(Default)]
 struct TransportState {

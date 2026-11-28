@@ -46,9 +46,7 @@ const TINY_PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
-// ---------------------------------------------------------------------------
 // Fixture
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
 struct StubCourier;
@@ -161,9 +159,7 @@ async fn fixture_with(configure: impl FnOnce(&mut Registry)) -> Fixture {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Seed data
-// ---------------------------------------------------------------------------
 
 async fn insert_category(
     store: &Store,
@@ -533,9 +529,7 @@ async fn seed(store: &Store) {
         .expect("insert theme");
 }
 
-// ---------------------------------------------------------------------------
 // Request helpers
-// ---------------------------------------------------------------------------
 
 fn request(method: Method, uri: &str) -> Request<Body> {
     Request::builder()
@@ -757,9 +751,7 @@ fn upload_request(session: &str, boundary: &str, body: Vec<u8>) -> Request<Body>
     request
 }
 
-// ---------------------------------------------------------------------------
 // Guards
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn admin_routes_enforce_user_staff_and_admin_guards() {
@@ -824,9 +816,7 @@ async fn admin_routes_enforce_user_staff_and_admin_guards() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Orders
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn orders_list_filters_and_status_changes() {
@@ -1010,9 +1000,7 @@ async fn orders_list_filters_and_status_changes() {
     assert_eq!(stock(&fixture.store, "p_core").await, before + 1);
 }
 
-// ---------------------------------------------------------------------------
 // Customers and team
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn customers_and_team_match_the_go_dtos() {
@@ -1131,9 +1119,7 @@ async fn customers_and_team_match_the_go_dtos() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Preferences
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn preferences_validate_and_audit() {
@@ -1216,9 +1202,7 @@ async fn preferences_validate_and_audit() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Counter sale
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn counter_sale_records_a_delivered_pickup_and_moves_stock() {
@@ -1366,9 +1350,7 @@ async fn counter_sale_records_a_delivered_pickup_and_moves_stock() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Products
-// ---------------------------------------------------------------------------
 
 fn core_product(slug: &str) -> Value {
     json!({
@@ -2154,9 +2136,7 @@ async fn admin_product_price_patch_checks_the_sale_window() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Metrics
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn metrics_shape_days_and_previous_window() {
@@ -2322,9 +2302,7 @@ async fn metrics_shape_days_and_previous_window() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Plugins
-// ---------------------------------------------------------------------------
 
 fn setting(
     key: &str,
@@ -2776,9 +2754,7 @@ async fn plugin_settings_mask_merge_and_validate() {
     assert_eq!(vault["configured"], false);
 }
 
-// ---------------------------------------------------------------------------
 // Storefront theme
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn storefront_theme_get_put_and_validation() {
@@ -2911,9 +2887,7 @@ async fn storefront_theme_get_put_and_validation() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Images
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn image_upload_serves_binary_with_cache_headers() {
@@ -3052,9 +3026,7 @@ async fn image_upload_serves_binary_with_cache_headers() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Read cache
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn admin_reads_are_cached_until_a_write_clears_them() {

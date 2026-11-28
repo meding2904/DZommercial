@@ -29,9 +29,7 @@ use azahar_plugins::{Manifest, OptionField, Plugin as PluginTrait, ProductType, 
 use azahar_store::{Category, Order, OrderItem, Product, ProductFilter, Store, parse_time};
 use serde_json::{Map, Value, json};
 
-// ---------------------------------------------------------------------------
 // Oracle process
-// ---------------------------------------------------------------------------
 
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -94,9 +92,7 @@ impl Drop for Oracle {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Shared helpers
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct DefPlugin {
@@ -260,9 +256,7 @@ fn wire_product(id: &str, name: &str, price_cents: i64, stock: i32) -> Product {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Plan parsing: 300+ documents
-// ---------------------------------------------------------------------------
 
 fn plan_documents() -> Vec<Value> {
     let mut documents = Vec::new();
@@ -415,9 +409,7 @@ fn plan_parsing_matches_the_oracle() {
     assert!(compared >= 300, "compared only {compared} documents");
 }
 
-// ---------------------------------------------------------------------------
 // Shape validation
-// ---------------------------------------------------------------------------
 
 #[test]
 fn plan_shape_validation_matches_the_oracle() {
@@ -527,9 +519,7 @@ fn parse_go_theme(value: &Value) -> azahar_storefront::Theme {
     azahar_storefront::parse(&value.to_string()).unwrap_or_default()
 }
 
-// ---------------------------------------------------------------------------
 // Theme and product patches
-// ---------------------------------------------------------------------------
 
 #[test]
 fn theme_patches_match_the_oracle() {
@@ -754,9 +744,7 @@ fn product_patches_match_the_oracle() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Drafts and attributes
-// ---------------------------------------------------------------------------
 
 fn draft_json(draft: &ProductDraft) -> Value {
     let mut map = Map::new();
@@ -1038,9 +1026,7 @@ fn attributes_and_product_rules_match_the_oracle() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Fingerprints, baselines, first field, settings
-// ---------------------------------------------------------------------------
 
 #[test]
 fn fingerprints_and_baselines_match_the_oracle() {
@@ -1212,9 +1198,7 @@ fn settings_and_manifest_match_the_oracle() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Prompt
-// ---------------------------------------------------------------------------
 
 #[test]
 fn prompts_match_the_oracle_byte_for_byte() {
@@ -1307,9 +1291,7 @@ fn prompts_match_the_oracle_byte_for_byte() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Database apply: both directions
-// ---------------------------------------------------------------------------
 
 const ACTOR: &str = "usr_itcm_admin";
 const PLUGIN_SECRET: &str = "azahar-itcm-differential-key";

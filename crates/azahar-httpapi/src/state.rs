@@ -44,8 +44,6 @@ pub struct AppState {
     inner: Arc<AppStateInner>,
 }
 
-/// The data behind [`AppState`].
-///
 /// `shipping` is a trait object: [`azahar_courier::Courier`] is object-safe
 /// because `async-trait` boxes its futures, so no enum is needed.
 pub struct AppStateInner {

@@ -322,7 +322,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         .await
         .expect("fixture user");
 
-    // --- order number sequence -------------------------------------------------
+    // order number sequence
     let response = oracle.one(json!({"op": "next_order_number", "year": year}));
     assert_eq!(response["ok"], json!(true), "oracle number: {response}");
     let go_number = response["number"].as_str().expect("Go number").to_string();
@@ -350,7 +350,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         "Go must take the next slot after Rust: {response}"
     );
 
-    // --- Go writes an order, Rust reads it -------------------------------------
+    // Go writes an order, Rust reads it
     let id1 = format!("{prefix}_o1");
     let id2 = format!("{prefix}_o2");
     let id3 = format!("{prefix}_o3");
@@ -400,7 +400,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
     assert_eq!(rust_items1[0].plugin_id, "core");
     assert_eq!(rust_items1[1].plugin_id, "phone");
 
-    // --- Rust writes an order, Go reads it -------------------------------------
+    // Rust writes an order, Go reads it
     let mut order2 = sample_order(
         &id2,
         &format!("{prefix}-2"),
@@ -436,7 +436,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         "go reads rust items"
     );
 
-    // --- a third order for admin filters ---------------------------------------
+    // a third order for admin filters
     let mut order3 = sample_order(
         &id3,
         &format!("{prefix}-3"),
@@ -452,7 +452,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         .await
         .expect("rust create order3");
 
-    // --- grouped items ---------------------------------------------------------
+    // grouped items
     let ids = vec![
         id1.clone(),
         id2.clone(),
@@ -479,7 +479,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
     let response = oracle.one(json!({"op": "items_by_order_ids", "ids": []}));
     assert_eq!(response["items"], json!({}), "empty ids");
 
-    // --- orders by user -------------------------------------------------------
+    // orders by user
     let response = oracle.one(json!({"op": "orders_by_user", "user_id": user_id}));
     let rust_orders = store
         .orders_by_user(&user_id)
@@ -498,7 +498,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         vec![id2.as_str(), id1.as_str()]
     );
 
-    // --- admin filters --------------------------------------------------------
+    // admin filters
     let filters = vec![
         AdminOrderFilter {
             status: String::new(),
@@ -561,7 +561,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         );
     }
 
-    // --- status updates -------------------------------------------------------
+    // status updates
     let paid_at = ts("2026-06-04T00:00:00Z");
     let response = oracle.one(json!({
         "op": "update_status",
@@ -614,7 +614,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         "paid"
     );
 
-    // --- shipment and tracking ------------------------------------------------
+    // shipment and tracking
     let shipment_events = vec![
         CourierEvent {
             status: "created".to_string(),
@@ -743,7 +743,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         Some(ts("2026-06-08T01:00:00Z"))
     );
 
-    // --- metrics --------------------------------------------------------------
+    // metrics
     let mut metric_orders = Vec::new();
     for (id, status, created_at, total) in [
         ("m1", "paid", "2001-03-01T09:00:00Z", 120_000),
@@ -879,7 +879,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         ]
     );
 
-    // --- product images -------------------------------------------------------
+    // product images
     let image1 = ProductImage {
         id: format!("{prefix}_img1"),
         content_type: "image/png".to_string(),
@@ -938,7 +938,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
         "rust missing image"
     );
 
-    // --- audit flush ----------------------------------------------------------
+    // audit flush
     // Rows dated 1900 sort first, so a limit of one moves only our row.
     let audit1 = AuditEntry {
         id: format!("{prefix}_aud1"),
@@ -976,7 +976,7 @@ async fn differential_orders_images_metrics_and_audit_flush() {
     assert_eq!(store.flush_audit_batch(1).await.expect("rust flush"), 1);
     assert_eq!(audit_state(&store, &audit2.id).await, (1, 0));
 
-    // --- cleanup --------------------------------------------------------------
+    // cleanup
     for id in &order_ids {
         store
             .conn()

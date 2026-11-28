@@ -31,9 +31,7 @@ use crate::respond::{ApiProblem, json_response, problem, problem_fields};
 use crate::state::AppState;
 use crate::validate::{fields as field_map, rune_len, trim_all, valid_slug};
 
-// ---------------------------------------------------------------------------
 // Go-compatible scalar decoding
-// ---------------------------------------------------------------------------
 
 /// A Go string field: JSON `null` decodes to the zero string without error.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -89,9 +87,7 @@ fn attribute_map(
         .collect()
 }
 
-// ---------------------------------------------------------------------------
 // Payloads
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -145,9 +141,7 @@ pub struct ProductPatch {
     attributes: Option<HashMap<String, Option<Vec<GoText>>>>,
 }
 
-// ---------------------------------------------------------------------------
 // Handlers
-// ---------------------------------------------------------------------------
 
 /// `GET /api/admin/products`.
 pub async fn list(State(state): State<AppState>) -> Result<Response, ApiProblem> {
@@ -677,9 +671,7 @@ pub async fn archive(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 fn slug_conflict() -> ApiProblem {
     problem_fields(

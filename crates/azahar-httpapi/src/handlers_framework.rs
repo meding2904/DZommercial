@@ -413,9 +413,7 @@ fn changed_setting_keys(
     changed
 }
 
-// ---------------------------------------------------------------------------
 // Storefront theme
-// ---------------------------------------------------------------------------
 
 async fn load_theme(state: &AppState) -> Result<Theme, StoreError> {
     match state.store.storefront_settings().await {

@@ -38,9 +38,7 @@ const ACTOR: &str = "usr_itcm_admin";
 const OTHER_ACTOR: &str = "usr_itcm_other";
 const SECRET_KEY: &str = "azahar-itcm-plugin-key";
 
-// ---------------------------------------------------------------------------
 // Fixture
-// ---------------------------------------------------------------------------
 
 struct TestOils;
 
@@ -328,9 +326,7 @@ async fn audit_rows(store: &Store) -> Vec<(String, String, String, String)> {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Mock OpenAI
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Default)]
 struct MockState {
@@ -379,9 +375,7 @@ fn planner_settings() -> HashMap<String, String> {
     ])
 }
 
-// ---------------------------------------------------------------------------
 // Preview
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn preview_uses_the_prompt_and_stores_a_baseline() {
@@ -617,9 +611,7 @@ async fn preview_reports_an_unreachable_provider_as_502() {
     assert_eq!(problem.code, "ai_upstream_error");
 }
 
-// ---------------------------------------------------------------------------
 // Apply
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn apply_theme_and_product_update_then_list_plans() {
@@ -1151,9 +1143,7 @@ async fn apply_marks_a_plan_without_a_readable_baseline_stale() {
     assert_eq!(status, "failed");
 }
 
-// ---------------------------------------------------------------------------
 // Route-level guards
-// ---------------------------------------------------------------------------
 
 async fn insert_user(store: &Store, id: &str, email: &str, role: &str) {
     let hash = hash_password("correct horse battery staple").expect("hash");
@@ -1434,9 +1424,7 @@ async fn routes_enforce_the_admin_guard_and_plugin_state() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Small helpers that need the public API surface
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn settings_round_trip_through_the_plugin_env() {

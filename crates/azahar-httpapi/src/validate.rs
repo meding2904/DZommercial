@@ -137,7 +137,6 @@ pub fn trim_all(values: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Utility used by handlers that build field-error maps.
 pub fn fields(entries: &[(&str, &str)]) -> HashMap<String, String> {
     entries
         .iter()

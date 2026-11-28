@@ -791,7 +791,7 @@ async fn differential_store_basics_match_go() {
         .expect("clear storefront fixture");
     fixtures.storefront_touched = true;
 
-    // ---- reads: seeded by Go, read by Rust ------------------------------
+    // reads: seeded by Go, read by Rust
 
     let go = expect_ok(
         &oracle.request(&json!({"op": "user_by_email", "email": admin.email})),
@@ -985,7 +985,7 @@ async fn differential_store_basics_match_go() {
         }),
     );
 
-    // ---- writes through Rust, reads through Go --------------------------
+    // writes through Rust, reads through Go
 
     let inert = User {
         id: format!("usr_itb_inert_{suffix}"),
@@ -1442,7 +1442,7 @@ async fn differential_store_basics_match_go() {
         &go["found"],
     );
 
-    // ---- writes through Go, reads through Rust --------------------------
+    // writes through Go, reads through Rust
 
     let oracle_plugin_now = at(2026, 5, 1);
     expect_ok(
@@ -1583,7 +1583,7 @@ async fn differential_store_basics_match_go() {
         &json!(found),
     );
 
-    // ---- unset timestamps store Go's zero time, not "now" --------------
+    // unset timestamps store Go's zero time, not "now"
     //
     // Go formats a zero `time.Time` as `0001-01-01T00:00:00Z` for a required
     // column. Every `Timestamp` here is None, so the stored text must be that
@@ -1726,7 +1726,7 @@ async fn differential_store_basics_match_go() {
         &Value::Null,
     );
 
-    // ---- cleanup -------------------------------------------------------
+    // cleanup
 
     if let Err(error) = fixtures.cleanup(&store).await {
         panic!("fixture cleanup failed: {error}");

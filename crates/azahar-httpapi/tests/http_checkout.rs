@@ -79,9 +79,7 @@ const PASSWORD: &str = "correct horse battery staple";
 const PHONE_CONFIG: &str = "12 GB RAM + 256 GB";
 const PHONE_COLOR: &str = "Midnight";
 
-// ---------------------------------------------------------------------------
 // Courier stub
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct StubState {
@@ -232,9 +230,7 @@ fn desk_one() -> Desk {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Fixture
-// ---------------------------------------------------------------------------
 
 struct Fixture {
     app: Router,
@@ -337,9 +333,7 @@ async fn fixture_with(configure: impl FnOnce(&mut Config, &StubCourier)) -> Fixt
     }
 }
 
-// ---------------------------------------------------------------------------
 // Seed data
-// ---------------------------------------------------------------------------
 
 async fn insert_category(store: &Store, id: &str, slug: &str, name: &str, plugin_id: &str) {
     store
@@ -587,9 +581,7 @@ async fn seed_session(store: &Store, user_id: &str) -> String {
     id.to_string()
 }
 
-// ---------------------------------------------------------------------------
 // Request helpers
-// ---------------------------------------------------------------------------
 
 fn request(method: Method, uri: &str) -> Request<Body> {
     Request::builder()
@@ -726,9 +718,7 @@ async fn order_token_hash(store: &Store, id: &str) -> String {
         .expect("token hash")
 }
 
-// ---------------------------------------------------------------------------
 // Checkout validation
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn honeypot_is_rejected_before_any_validation() {
@@ -935,9 +925,7 @@ async fn destination_validation_matches_the_shipping_helpers() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Checkout success paths
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn guest_checkout_creates_the_order_and_records_the_terms() {
@@ -1200,9 +1188,7 @@ async fn checkout_limiter_stops_the_twenty_first_attempt() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Challenge and captcha verification
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn challenge_requires_the_web_header_and_does_not_spend_the_bucket() {
@@ -1340,9 +1326,7 @@ async fn a_configured_turnstile_secret_requires_a_token_without_the_network() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Admin shipments
-// ---------------------------------------------------------------------------
 
 async fn staff_fixture() -> (Fixture, String) {
     let fixture = fixture().await;

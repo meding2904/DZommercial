@@ -31,9 +31,7 @@ const ORIGIN: &str = "http://localhost:3000";
 const CSRF_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const PASSWORD: &str = "correct horse battery staple";
 
-// ---------------------------------------------------------------------------
 // Fixture
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ShippingMode {
@@ -461,9 +459,7 @@ fn item(order_id: &str, id: &str, plugin_id: &str) -> OrderItem {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Request helpers
-// ---------------------------------------------------------------------------
 
 fn request(method: Method, uri: &str) -> Request<Body> {
     Request::builder()
@@ -594,9 +590,7 @@ fn category_slugs(body: &Value) -> Vec<&str> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
 // Categories
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn categories_filter_empty_shelves_and_disabled_plugins() {
@@ -643,9 +637,7 @@ async fn categories_filter_empty_shelves_and_disabled_plugins() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Products
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn product_list_filters_sorts_and_omits_timestamps() {
@@ -814,9 +806,7 @@ async fn product_missing_and_inactive_are_404() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Plugin manifests
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn plugin_manifests_expose_the_public_fields_only() {
@@ -871,9 +861,7 @@ async fn plugin_manifests_expose_the_public_fields_only() {
     assert!(phone["product_type"].is_object());
 }
 
-// ---------------------------------------------------------------------------
 // Storefront theme
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn theme_row_is_parsed_and_serialised_with_go_float_formatting() {
@@ -959,9 +947,7 @@ async fn malformed_theme_row_falls_back_leniently() {
     );
 }
 
-// ---------------------------------------------------------------------------
 // Shipping
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn shipping_map_routes_match_the_go_contract() {
@@ -1020,9 +1006,7 @@ async fn shipping_unavailable_map_is_503() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Orders
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn order_by_token_returns_the_address_and_hides_the_token() {
@@ -1162,9 +1146,7 @@ async fn account_orders_require_a_session_and_omit_the_address() {
     assert_eq!(orders[1]["items"][0]["plugin_id"], "oils");
 }
 
-// ---------------------------------------------------------------------------
 // Read cache
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn cached_reads_stay_stale_until_a_write_clears_them() {

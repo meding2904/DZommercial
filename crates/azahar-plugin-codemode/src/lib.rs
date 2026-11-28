@@ -58,7 +58,6 @@ pub const PLUGIN_ID: &str = "codemode";
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Plugin;
 
-/// Constructs the plugin.
 #[must_use]
 pub fn new() -> Plugin {
     Plugin

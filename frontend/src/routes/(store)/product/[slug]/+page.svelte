@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { apiFetch } from '#lib/api';
 	import ProductCard from '#lib/components/ProductCard.svelte';
+	import { auth } from '#lib/stores/auth.svelte';
 	import ProductImage from '#lib/components/ProductImage.svelte';
 	import AddToBag from '#lib/components/store/AddToBag.svelte';
 	import { money } from '#lib/format';
@@ -48,6 +49,36 @@
 	};
 	let reviews = $state<Review[]>([]);
 	let reviewSummary = $state<{ average_rating: number; count: number }>({ average_rating: 0, count: 0 });
+	let reviewRating = $state('5');
+	let reviewTitle = $state('');
+	let reviewBody = $state('');
+	let reviewBusy = $state(false);
+	let reviewNotice = $state('');
+	let reviewError = $state('');
+
+	async function submitReview(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		reviewBusy = true;
+		reviewNotice = '';
+		reviewError = '';
+		try {
+			await apiFetch(`/plugins/storeops/products/${encodeURIComponent(product.id)}/reviews`, {
+				method: 'POST',
+				body: {
+					rating: Number(reviewRating),
+					title: reviewTitle.trim(),
+					body: reviewBody.trim()
+				}
+			});
+			reviewTitle = '';
+			reviewBody = '';
+			reviewNotice = 'Thanks. Your review is waiting for moderation.';
+		} catch (error) {
+			reviewError = error instanceof Error ? error.message : 'The review could not be sent.';
+		} finally {
+			reviewBusy = false;
+		}
+	}
 
 	onMount(() => {
 		apiFetch<{ reviews: Review[]; average_rating: number; count: number }>(
@@ -200,6 +231,31 @@
 				{/each}
 			</ul>
 		{/if}
+		<div class="review-form">
+			{#if auth.user}
+				<h3>Write a review</h3>
+				<form onsubmit={submitReview}>
+					<label>Rating
+						<select bind:value={reviewRating}>
+							<option value="5">5</option>
+							<option value="4">4</option>
+							<option value="3">3</option>
+							<option value="2">2</option>
+							<option value="1">1</option>
+						</select>
+					</label>
+					<label>Title<input type="text" maxlength="120" bind:value={reviewTitle} /></label>
+					<label>Review<textarea rows="4" maxlength="2000" bind:value={reviewBody}></textarea></label>
+					{#if reviewError}<p class="review-error">{reviewError}</p>{/if}
+					{#if reviewNotice}<p class="review-notice">{reviewNotice}</p>{/if}
+					<button class="btn btn-primary" type="submit" disabled={reviewBusy}>
+						{reviewBusy ? 'Sending…' : 'Submit review'}
+					</button>
+				</form>
+			{:else}
+				<p class="review-signin"><a href="/account">Sign in</a> to write a review.</p>
+			{/if}
+		</div>
 	</section>
 
 	<section class="related" aria-labelledby="related-title">

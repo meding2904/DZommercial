@@ -200,3 +200,20 @@ pub fn default_preset(preset: &str) -> String {
         preset.to_string()
     }
 }
+
+impl Store {
+    pub async fn two_factor_enabled(&self, user_id: &str) -> Result<bool, StoreError> {
+        let mut rows = self
+            .conn()
+            .query(
+                "SELECT enabled FROM storeops_admin_2fa WHERE user_id = ?",
+                libsql::params![user_id],
+            )
+            .await?;
+        let Some(row) = rows.next().await? else {
+            return Ok(false);
+        };
+        let enabled: i64 = row.get(0)?;
+        Ok(enabled != 0)
+    }
+}

@@ -15,10 +15,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use azahar_auth::{hash_password, hash_token, new_token};
 use azahar_httpapi::AppState;
+use azahar_httpapi::UserEnvelope;
 use azahar_httpapi::extract::BODY_LIMIT;
 use azahar_httpapi::middleware::internal_error;
 use azahar_httpapi::respond::{ApiProblem, json_response, problem, problem_fields};
-use azahar_httpapi::session_layer::SessionUser;
+use azahar_httpapi::session_layer::{PENDING_2FA_KEY, SessionUser, login_with_ttl, ttl_for_role};
 use azahar_httpapi::validate::{normalized_algerian_mobile, rune_len, valid_algerian_mobile};
 use azahar_ids::new as new_id;
 use azahar_store::{StoreError, format_time};
@@ -29,6 +30,7 @@ use libsql::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha1::Sha1;
+use tower_sessions::Session;
 
 use crate::helpers;
 use crate::notifications;
@@ -42,6 +44,7 @@ const EMAIL_VERIFY_REQUEST_PATH: &str = "/api/auth/email/verify/request";
 const EMAIL_VERIFY_PATH: &str = "/api/auth/email/verify";
 const TWO_FACTOR_SETUP_PATH: &str = "/api/plugins/storeops/admin/2fa/setup";
 const TWO_FACTOR_ENABLE_PATH: &str = "/api/plugins/storeops/admin/2fa/enable";
+const TWO_FACTOR_VERIFY_PATH: &str = "/api/auth/2fa/verify";
 
 const ADDRESS_COLUMNS: &str =
     "id, label, name, phone, address, wilaya_code, commune_name, is_default";
@@ -79,7 +82,91 @@ pub fn routes() -> Router<AppState> {
         .route(EMAIL_VERIFY_PATH, post(verify_email))
         .route(TWO_FACTOR_SETUP_PATH, post(two_factor_setup))
         .route(TWO_FACTOR_ENABLE_PATH, post(two_factor_enable))
+        .route(TWO_FACTOR_VERIFY_PATH, post(two_factor_verify))
         .route(REORDER_PATH, post(reorder))
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct VerifyTwoFactorPayload {
+    code: String,
+}
+
+async fn two_factor_verify(
+    State(state): State<AppState>,
+    session: Session,
+    request: Request,
+) -> Result<Response, ApiProblem> {
+    let bytes = helpers::body_bytes(request, BODY_LIMIT).await?;
+    let payload: VerifyTwoFactorPayload = helpers::parse_body(&bytes)?;
+    let code = payload.code.trim();
+    if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(problem_fields(
+            422,
+            "validation_error",
+            "Check the marked fields.",
+            HashMap::from([(
+                "code".to_string(),
+                "Enter the six-digit code from your authenticator app.".to_string(),
+            )]),
+        ));
+    }
+    let Some(user_id) = session
+        .get::<String>(PENDING_2FA_KEY)
+        .await
+        .map_err(|_| internal_error())?
+    else {
+        return Err(problem(401, "unauthorized", "Start signing in again."));
+    };
+    let user = state
+        .store
+        .user_by_id(&user_id)
+        .await
+        .map_err(|_| internal_error())?;
+    let sealed = {
+        let mut rows = state
+            .store
+            .conn()
+            .query(
+                "SELECT secret FROM storeops_admin_2fa WHERE user_id = ? AND enabled = 1",
+                params![user.id.clone()],
+            )
+            .await
+            .map_err(|_| internal_error())?;
+        match rows.next().await.map_err(|_| internal_error())? {
+            Some(row) => row.get::<String>(0).map_err(|_| internal_error())?,
+            None => {
+                return Err(problem(401, "unauthorized", "Start signing in again."));
+            }
+        }
+    };
+    let secret = azahar_secrets::SecretBox::new(&state.cfg.plugin_secret_key)
+        .decrypt(&sealed)
+        .map_err(|_| internal_error())?;
+    let secret = String::from_utf8(secret).map_err(|_| internal_error())?;
+    let Some(secret_bytes) = decode_secret(&secret) else {
+        return Err(internal_error());
+    };
+    if !verify_totp(&secret_bytes, code, unix_now()) {
+        return Err(problem_fields(
+            422,
+            "validation_error",
+            "Check the marked fields.",
+            HashMap::from([(
+                "code".to_string(),
+                "That code is not valid right now.".to_string(),
+            )]),
+        ));
+    }
+
+    login_with_ttl(
+        &session,
+        &user.id,
+        ttl_for_role(&user.role, state.session_ttl()),
+    )
+    .await
+    .map_err(|_| internal_error())?;
+    Ok(json_response(200, &UserEnvelope::from(&user)))
 }
 
 async fn reorder(

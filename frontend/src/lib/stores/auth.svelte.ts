@@ -33,19 +33,40 @@ class Auth {
 		}
 	}
 
-	async login(email: string, password: string): Promise<User> {
+	async login(email: string, password: string): Promise<User | null> {
 		this.busy = true;
 		this.error = '';
 		try {
-			const data = await apiFetch<{ user: User }>('/auth/login', {
+			const data = await apiFetch<{ user?: User; two_factor_required?: boolean }>('/auth/login', {
 				method: 'POST',
 				body: { email, password }
 			});
+			if (data.two_factor_required) return null;
+			if (!data.user) throw new Error('Could not sign in.');
 			this.user = data.user;
 			this.loaded = true;
 			return data.user;
 		} catch (error) {
 			this.error = error instanceof Error ? error.message : 'Could not sign in.';
+			throw error;
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	async verifyTwoFactor(code: string): Promise<User> {
+		this.busy = true;
+		this.error = '';
+		try {
+			const data = await apiFetch<{ user: User }>('/auth/2fa/verify', {
+				method: 'POST',
+				body: { code }
+			});
+			this.user = data.user;
+			this.loaded = true;
+			return data.user;
+		} catch (error) {
+			this.error = error instanceof Error ? error.message : 'Could not verify the code.';
 			throw error;
 		} finally {
 			this.busy = false;

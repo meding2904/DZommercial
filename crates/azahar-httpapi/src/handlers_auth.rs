@@ -16,7 +16,7 @@ use crate::dto::UserEnvelope;
 use crate::extract::JsonBody;
 use crate::middleware::{CurrentUser, internal_error};
 use crate::respond::{ApiProblem, json_response, problem, problem_fields};
-use crate::session_layer::{login_with_ttl, logout as end_session, ttl_for_role};
+use crate::session_layer::{PENDING_2FA_KEY, login_with_ttl, logout as end_session, ttl_for_role};
 use crate::state::AppState;
 use crate::validate::{fields, rune_len, valid_email};
 
@@ -163,6 +163,24 @@ pub async fn login(
         .map_err(|_| internal_error())?;
     if !verified {
         return Err(bad_credentials());
+    }
+
+    if state
+        .store
+        .two_factor_enabled(&user.id)
+        .await
+        .unwrap_or(false)
+    {
+        session.cycle_id().await.map_err(|_| internal_error())?;
+        session.clear().await;
+        session
+            .insert(PENDING_2FA_KEY, &user.id)
+            .await
+            .map_err(|_| internal_error())?;
+        return Ok(json_response(
+            200,
+            &serde_json::json!({ "two_factor_required": true }),
+        ));
     }
 
     login_with_ttl(

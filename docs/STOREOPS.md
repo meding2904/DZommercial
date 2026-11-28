@@ -73,6 +73,7 @@ Checkout accepts `coupon_code`. The intake validates the code inside the write t
 | POST | `/api/auth/email/verify` | Mark the email verified |
 | POST | `/api/plugins/storeops/admin/2fa/setup` | Generate a sealed TOTP secret |
 | POST | `/api/plugins/storeops/admin/2fa/enable` | Verify the first code and enable |
+| POST | `/api/auth/2fa/verify` | Complete a login that returned `two_factor_required` |
 | POST | `/api/account/orders/{id}/reorder` | Current prices and availability for a past order |
 
 Password reset and email verification tokens are stored as SHA-256 hashes. The TOTP secret is sealed with `PLUGIN_SECRET_KEY`. `AZAHAR_DEV_AUTH_TOKENS=1` returns the reset token in the response for local tests.
@@ -134,7 +135,7 @@ A message remains `failed` after a provider error so a bad configuration does no
 ## Limits
 
 - Courier rates use one flat dzship table. Multi-carrier rate shopping and carrier-specific labels are the next step.
-- 2FA enrollment is complete; login enforcement and the 2FA challenge UI are not wired yet.
+- Admin 2FA is enforced at login; the admin sign-in page asks for the authenticator code.
 - Reviews are moderated and rendered on the product page; the review submission form is not wired yet.
 - Search uses indexed `LIKE` ranking, not a full-text index.
 - The reorder endpoint returns priced lines; the account page does not call it yet.

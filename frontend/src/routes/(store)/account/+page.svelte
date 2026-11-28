@@ -128,7 +128,11 @@
 
 		try {
 			if (which === 'signin') {
-				await auth.login(email, password);
+				const user = await auth.login(email, password);
+				if (user === null) {
+					formError = 'This account needs a second factor. Use the admin sign-in.';
+					return;
+				}
 			} else {
 				await auth.register(name, email, password);
 			}
